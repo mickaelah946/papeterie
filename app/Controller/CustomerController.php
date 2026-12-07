@@ -8,7 +8,7 @@ use flight\database\SimplePdo;
 use flight\Engine;
 
 /**
- * Clients : liste avec pagination (étape 6).
+ * Clients : liste avec pagination et détail (étape 6).
  */
 class CustomerController
 {
@@ -64,6 +64,32 @@ class CustomerController
             'page' => $page,
             'totalPages' => $totalPages,
             'total' => $total,
+        ]);
+    }
+
+    /**
+     * Détail d'un client (adresse /customers/1).
+     *
+     * @param string|int $id
+     */
+    public function show($id): void
+    {
+        // Un client supprimé (deleted_at rempli) est traité comme introuvable.
+        $rows = $this->db->fetchAll(
+            'SELECT id, name, phone, email, address, created_at
+             FROM customers
+             WHERE id = ? AND deleted_at IS NULL',
+            [(int) $id]
+        );
+
+        // Aucune ligne : l'identifiant n'existe pas. Page 404 améliorée au prochain morceau.
+        if (count($rows) === 0) {
+            $this->app->halt(404, 'Client introuvable');
+            return;
+        }
+
+        $this->app->render('customers/show', [
+            'customer' => $rows[0],
         ]);
     }
 }
