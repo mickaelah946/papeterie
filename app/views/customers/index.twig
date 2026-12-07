@@ -7,6 +7,7 @@
     table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
     th, td { text-align: left; padding: 0.6rem 0.5rem; border-bottom: 1px solid var(--border); }
     th { color: var(--muted); font-weight: 600; font-size: 0.9rem; }
+    .pagination { display: flex; justify-content: space-between; align-items: center; margin-top: 1rem; }
 </style>
 {% endblock %}
 
@@ -16,7 +17,7 @@
     {% if customers is empty %}
         <p>Aucun client pour le moment.</p>
     {% else %}
-        <p class="muted">{{ customers|length }} client(s)</p>
+        <p class="muted">{{ total }} client(s) · page {{ page }} sur {{ totalPages }}</p>
         <table>
             <thead>
                 <tr>
@@ -37,6 +38,22 @@
                 {% endfor %}
             </tbody>
         </table>
+
+        {% if totalPages > 1 %}
+            <nav class="pagination">
+                {% if page > 1 %}
+                    <a href="{{ base_url }}customers?page={{ page - 1 }}">← Précédent</a>
+                {% else %}
+                    <span class="muted">← Précédent</span>
+                {% endif %}
+                <span>Page {{ page }} / {{ totalPages }}</span>
+                {% if page < totalPages %}
+                    <a href="{{ base_url }}customers?page={{ page + 1 }}">Suivant →</a>
+                {% else %}
+                    <span class="muted">Suivant →</span>
+                {% endif %}
+            </nav>
+        {% endif %}
     {% endif %}
 </div>
 {% endblock %}

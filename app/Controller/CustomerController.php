@@ -8,10 +8,13 @@ use flight\database\SimplePdo;
 use flight\Engine;
 
 /**
- * Clients : liste (étape 6).
+ * Clients : liste avec pagination (étape 6).
  */
 class CustomerController
 {
+    /** Nombre de clients affichés par page. */
+    private const PER_PAGE = 3;
+
     /** @var Engine<object> */
     private $app;
 
@@ -29,16 +32,38 @@ class CustomerController
 
     public function index(): void
     {
-        // Les clients supprimés (deleted_at rempli) ne sont pas affichés.
+        // Numéro de page demandé (?page=2). Absent ou invalide : page 1.
+        $page = filter_var($this->app->request()->query->page, FILTER_VALIDATE_INT);
+        if ($page === false || $page < 1) {
+            $page = 1;
+        }
+
+        // Les clients supprimés (deleted_at rempli) ne sont pas comptés.
+        $total = (int) $this->db->fetchField(
+            'SELECT COUNT(*) FROM customers WHERE deleted_at IS NULL'
+        );
+        $totalPages = max(1, (int) ceil($total / self::PER_PAGE));
+
+        // Page trop grande : on affiche la dernière page.
+        if ($page > $totalPages) {
+            $page = $totalPages;
+        }
+        $offset = ($page - 1) * self::PER_PAGE;
+
         $customers = $this->db->fetchAll(
             'SELECT id, name, phone, email, created_at
              FROM customers
              WHERE deleted_at IS NULL
-             ORDER BY id'
+             ORDER BY id
+             LIMIT ? OFFSET ?',
+            [self::PER_PAGE, $offset]
         );
 
         $this->app->render('customers/index', [
             'customers' => $customers,
+            'page' => $page,
+            'totalPages' => $totalPages,
+            'total' => $total,
         ]);
     }
 }
