@@ -36,8 +36,8 @@ class CustomerControllerTest extends TestCase
     {
         // render / request / response / redirect sont des méthodes « magiques » d'Engine.
         $this->app = $this->getMockBuilder(Engine::class)
-            ->disableOriginalConstructor()
-            ->addMethods(['render', 'request', 'response', 'redirect', 'halt'])
+            ->addMethods(['render', 'request', 'response', 'redirect', 'halt', 'notFound'])
+
             ->getMock();
 
         $this->db = $this->getMockBuilder(SimplePdo::class)
@@ -215,7 +215,7 @@ class CustomerControllerTest extends TestCase
         $this->db->method('fetchAll')->willReturn([]);
 
         $this->app->expects($this->never())->method('render');
-        $this->app->expects($this->once())->method('halt')->with(404);
+        $this->app->expects($this->once())->method('notFound');
 
         $this->controller()->show('9999');
     }
