@@ -62,6 +62,18 @@
         .btn:hover { filter: brightness(1.1); text-decoration: none; }
         .btn-secondary { background: transparent; border: 1px solid var(--border); color: var(--text); }
         .btn-danger { background: #c0392b; }
+        .btn-small { padding: 0.25rem 0.65rem; font-size: 0.9rem; }
+        header .auth { margin-left: auto; display: flex; align-items: center; gap: 0.9rem; font-size: 0.95rem; }
+        header .auth form { margin: 0; }
+        .role {
+            background: #0b1018;
+            border: 1px solid var(--border);
+            border-radius: 999px;
+            padding: 0.05rem 0.55rem;
+            color: var(--muted);
+            font-size: 0.8rem;
+        }
+        .hint { color: var(--muted); margin: 0.3rem 0 0; font-size: 0.85rem; }
         .alert { border-radius: 6px; padding: 0.7rem 1rem; margin: 1rem 0; border: 1px solid; }
         .alert-success { background: #12301f; border-color: #1f7a45; color: #b9f0cf; }
         .alert-error { background: #3a1820; border-color: #b4414f; color: #ffc9d0; }
@@ -99,8 +111,25 @@
             <a href="{{ base_url }}posts">Posts</a>
             <a href="{{ base_url }}api/posts">API</a>
         </nav>
+        <div class="auth">
+            {% if auth.check %}
+                <span class="who">{{ auth.user.name }} <span class="role">{{ auth.role }}</span></span>
+                <form method="post" action="{{ base_url }}logout">
+                    <input type="hidden" name="csrf_token" value="{{ csrf.token }}">
+                    <button type="submit" class="btn btn-secondary btn-small">Déconnexion</button>
+                </form>
+            {% else %}
+                <span class="role">visiteur</span>
+                <a href="{{ base_url }}login">Connexion</a>
+                <a href="{{ base_url }}register">Inscription</a>
+            {% endif %}
+        </div>
     </header>
     <main>
+        {% set flash_message = flash.take %}
+        {% if flash_message %}
+            <div class="alert alert-success" role="status">{{ flash_message }}</div>
+        {% endif %}
         {% block body %}{% endblock %}
     </main>
 </body>
