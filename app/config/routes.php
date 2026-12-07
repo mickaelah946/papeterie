@@ -8,6 +8,7 @@
  * @var \App\Utils\Config $config
  */
 
+use App\Controller\AuthController;
 use App\Controller\CustomerController;
 use App\Controller\HomeController;
 use App\Controller\PostController;
@@ -20,6 +21,13 @@ $router->group('', function (Router $router) use ($config) {
 
     // Posts demo requires SimplePdo (PostController). Skip when DB is disabled.
     if (DatabaseFactory::isEnabled($config)) {
+        // Comptes : inscription, connexion, déconnexion (la déconnexion est en POST, avec jeton CSRF)
+        $router->get('/register', [AuthController::class, 'showRegister']);
+        $router->post('/register', [AuthController::class, 'register']);
+        $router->get('/login', [AuthController::class, 'showLogin']);
+        $router->post('/login', [AuthController::class, 'login']);
+        $router->post('/logout', [AuthController::class, 'logout']);
+
         $router->get('/customers', [CustomerController::class, 'index']);
         $router->get('/customers/new', [CustomerController::class, 'create']);
         $router->post('/customers', [CustomerController::class, 'store']);

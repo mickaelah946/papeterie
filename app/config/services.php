@@ -14,8 +14,11 @@
  * the raw array and no $app. Skip full wiring in that CLI context.
  */
 
+use App\Utils\Auth;
 use App\Utils\Config;
+use App\Utils\CsrfGuard;
 use App\Utils\DatabaseFactory;
+use App\Utils\Flash;
 use Dice\Dice;
 use flight\database\SimplePdo;
 use flight\debug\tracy\TracyExtensionLoader;
@@ -112,8 +115,28 @@ if ($savePath !== null && $savePath !== '') {
 // Defer session start on CLI
 if (PHP_SAPI === 'cli') {
     $sessionOptions['start_session'] = false;
+} else {
+    // Cookie de session : invisible du JavaScript (HttpOnly), non envoyé par les sites tiers (SameSite),
+    // et réservé au HTTPS quand le site est servi en HTTPS (Secure).
+    // À appeler avant le démarrage de la session.
+    session_set_cookie_params([
+        'lifetime' => 0,
+        'path' => '/',
+        'secure' => $app->request()->secure,
+        'httponly' => true,
+        'samesite' => 'Lax',
+    ]);
 }
 $session = new Session($sessionOptions);
+
+// Connexion des utilisateurs, messages « flash » et jeton CSRF : un seul exemplaire de chacun, partagé
+// par les contrôleurs (injection) et par les pages Twig (menu du haut).
+$auth = new Auth($session);
+$flash = new Flash($session);
+$csrf = new CsrfGuard($session);
+$twig->addGlobal('auth', $auth);
+$twig->addGlobal('flash', $flash);
+$twig->addGlobal('csrf', $csrf);
 
 // ---------------------------------------------------------------------------
 // Dice + Engine substitutions (required — see Flight DI docs)
@@ -126,6 +149,9 @@ $substitutions = [
     Config::class => $config,
     Environment::class => $twig,
     Session::class => $session,
+    Auth::class => $auth,
+    Flash::class => $flash,
+    CsrfGuard::class => $csrf,
 ];
 
 if ($db instanceof SimplePdo) {
@@ -140,6 +166,9 @@ $container = $container->addRule('*', [
 $container = $container->addRule(Config::class, ['shared' => true]);
 $container = $container->addRule(Environment::class, ['shared' => true]);
 $container = $container->addRule(Session::class, ['shared' => true]);
+$container = $container->addRule(Auth::class, ['shared' => true]);
+$container = $container->addRule(Flash::class, ['shared' => true]);
+$container = $container->addRule(CsrfGuard::class, ['shared' => true]);
 if ($db instanceof SimplePdo) {
     $container = $container->addRule(SimplePdo::class, ['shared' => true]);
 }
