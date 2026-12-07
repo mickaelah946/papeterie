@@ -1,0 +1,43 @@
+{% extends 'layout.twig' %}
+
+{% block title %}Produits — Papeterie{% endblock %}
+
+{% block body %}
+<div class="page-head">
+    <div>
+        <h1>Produits</h1>
+        <p class="page-sub">{{ total }} produit{{ total > 1 ? 's' : '' }} au catalogue</p>
+    </div>
+    {% if auth.check %}
+        <a href="{{ base_url }}orders/new" class="btn">Nouvelle commande</a>
+    {% endif %}
+</div>
+
+{% if not auth.check %}
+    <div class="alert alert--info" role="note">
+        <p>Vous consultez le catalogue en tant que visiteur. Connectez-vous pour passer une commande.</p>
+        <a href="{{ base_url }}login" class="btn btn--small">Se connecter</a>
+    </div>
+{% endif %}
+
+<nav class="chips" aria-label="Catégories">
+    <a class="chip{% if selected is null %} is-active{% endif %}" href="{{ base_url }}products"{% if selected is null %} aria-current="true"{% endif %}>Tous · {{ total }}</a>
+    {% for category in categories %}
+        <a class="chip{% if selected == category.id %} is-active{% endif %}" href="{{ base_url }}products?category={{ category.id }}"{% if selected == category.id %} aria-current="true"{% endif %}>{{ category.name }} · {{ category.total }}</a>
+    {% endfor %}
+</nav>
+
+{% if products is empty %}
+    <div class="card"><p class="mb-0">Aucun produit dans cette catégorie.</p></div>
+{% else %}
+    <ul class="cards">
+        {% for product in products %}
+            <li class="product">
+                <span class="badge badge--tag">{{ product.category }}</span>
+                <h2>{{ product.name }}</h2>
+                <p class="price">{{ product.price|ar }} <span>Ar</span></p>
+            </li>
+        {% endfor %}
+    </ul>
+{% endif %}
+{% endblock %}

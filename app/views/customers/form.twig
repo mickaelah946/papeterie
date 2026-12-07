@@ -2,53 +2,54 @@
 
 {% block title %}{{ customer_id is null ? 'Nouveau client' : 'Modifier le client' }} — Papeterie{% endblock %}
 
+{% block page_class %} page--form{% endblock %}
+
 {% block body %}
 {% set editing = customer_id is not null %}
 {% set back_url = base_url ~ 'customers' ~ (editing ? '/' ~ customer_id : '') %}
-<div class="card">
-    <h1>{{ editing ? 'Modifier le client' : 'Nouveau client' }}</h1>
-    <p class="muted">Les champs marqués d'une étoile (<span class="required">*</span>) sont obligatoires.</p>
+
+<p class="back-link"><a href="{{ base_url }}customers">← Tous les clients</a></p>
+
+<div class="card card--auth">
+    <h1 class="card__title--lg">{{ editing ? 'Modifier le client' : 'Nouveau client' }}</h1>
+    <p class="muted small">Les champs marqués d'une étoile (<span class="required">*</span>) sont obligatoires.</p>
 
     {% if errors.form is defined %}
-        <div class="alert alert-error" role="alert">{{ errors.form }}</div>
+        <div class="alert alert--error" role="alert">{{ errors.form }}</div>
     {% elseif errors is not empty %}
-        <div class="alert alert-error" role="alert">Le formulaire contient des erreurs. Corrigez les champs signalés.</div>
+        <div class="alert alert--error" role="alert">Le formulaire contient des erreurs. Corrigez les champs signalés.</div>
     {% endif %}
 
     <form method="post" action="{{ back_url }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 
         <div class="field{{ errors.name is defined ? ' has-error' : '' }}">
-            <label for="name">Nom <span class="required">*</span></label>
-            <input id="name" name="name" type="text" maxlength="100" required
-                   value="{{ values.name|default('') }}">
+            <label for="name">Nom <span class="required" aria-hidden="true">*</span></label>
+            <input id="name" name="name" type="text" maxlength="100" required value="{{ values.name|default('') }}"{% if errors.name is defined %} aria-invalid="true"{% endif %}>
             {% if errors.name is defined %}<p class="error">{{ errors.name }}</p>{% endif %}
         </div>
 
         <div class="field{{ errors.phone is defined ? ' has-error' : '' }}">
             <label for="phone">Téléphone</label>
-            <input id="phone" name="phone" type="tel" maxlength="20"
-                   placeholder="034 00 000 00" value="{{ values.phone|default('') }}">
+            <input id="phone" name="phone" type="tel" maxlength="20" placeholder="034 00 000 00" value="{{ values.phone|default('') }}"{% if errors.phone is defined %} aria-invalid="true"{% endif %}>
             {% if errors.phone is defined %}<p class="error">{{ errors.phone }}</p>{% endif %}
         </div>
 
         <div class="field{{ errors.email is defined ? ' has-error' : '' }}">
             <label for="email">E-mail</label>
-            <input id="email" name="email" type="email" maxlength="150"
-                   placeholder="contact@exemple.com" value="{{ values.email|default('') }}">
+            <input id="email" name="email" type="email" maxlength="150" placeholder="contact@exemple.com" value="{{ values.email|default('') }}"{% if errors.email is defined %} aria-invalid="true"{% endif %}>
             {% if errors.email is defined %}<p class="error">{{ errors.email }}</p>{% endif %}
         </div>
 
         <div class="field{{ errors.address is defined ? ' has-error' : '' }}">
             <label for="address">Adresse</label>
-            <input id="address" name="address" type="text" maxlength="255"
-                   value="{{ values.address|default('') }}">
+            <input id="address" name="address" type="text" maxlength="255" value="{{ values.address|default('') }}"{% if errors.address is defined %} aria-invalid="true"{% endif %}>
             {% if errors.address is defined %}<p class="error">{{ errors.address }}</p>{% endif %}
         </div>
 
         <div class="actions">
             <button type="submit" class="btn">{{ editing ? 'Enregistrer les modifications' : 'Enregistrer' }}</button>
-            <a href="{{ back_url }}" class="btn btn-secondary">Annuler</a>
+            <a href="{{ back_url }}" class="btn btn--secondary">Annuler</a>
         </div>
     </form>
 </div>

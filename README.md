@@ -116,7 +116,7 @@ Ces comptes sont dans `database/seed.sql`. Ils servent uniquement aux tests, **j
 | Gestionnaire | gestion@papeterie.test | Gestion2026! |
 | Utilisateur | employe@papeterie.test | Employe2026! |
 
-## Comptes et profils
+## Pages, profils et droits
 
 L'application a 4 profils :
 
@@ -124,12 +124,23 @@ L'application a 4 profils :
 |---|---|
 | Visiteur | Personne n'est connecté. |
 | Utilisateur | S'inscrire sur `/register`. **Tout nouveau compte est « utilisateur »**, le formulaire ne permet pas de choisir autre chose. |
-| Gestionnaire | Attribué par un administrateur (colonne `role` de la table `users`). |
-| Administrateur | Attribué par un administrateur (colonne `role` de la table `users`). |
+| Gestionnaire | Attribué par un administrateur, sur la page « Comptes ». |
+| Administrateur | Attribué par un autre administrateur, sur la page « Comptes ». |
 
-Le menu en haut de chaque page indique le profil courant. La déconnexion se fait avec le bouton « Déconnexion » du menu.
+Le menu en haut de chaque page s'adapte au profil et indique le profil courant. Les droits sont vérifiés sur le serveur à chaque requête : cacher un lien ne protège rien.
 
-> **À venir :** les droits de chaque profil (qui peut voir ou modifier quoi) seront appliqués à l'étape « Protection des pages selon le rôle ». Pour l'instant, la connexion identifie l'utilisateur mais les pages ne sont pas encore protégées.
+| Page | Adresse | Visiteur | Utilisateur | Gestionnaire | Administrateur |
+|---|---|:-:|:-:|:-:|:-:|
+| Catalogue des produits (filtre par catégorie) | `/products` | ✔ | ✔ | ✔ | ✔ |
+| Inscription, connexion | `/register`, `/login` | ✔ | | | |
+| Clients : liste (recherche, tri, pagination) et fiche | `/customers`, `/customers/N` | | ✔ | ✔ | ✔ |
+| Clients : créer, modifier, supprimer | `/customers/new`, `/customers/N/edit` | | | ✔ | ✔ |
+| Commandes : voir | `/orders`, `/orders/N` | | les siennes | toutes | toutes |
+| Commandes : créer | `/orders/new` | | ✔ | ✔ | ✔ |
+| Tableau de bord (chiffre d'affaires, ventes) | `/dashboard` | | | ✔ | ✔ |
+| Comptes et rôles | `/accounts` | | | | ✔ |
+
+Un visiteur qui ouvre une page protégée est renvoyé vers la connexion ; une personne connectée sans le droit voit la page « Accès refusé ». Le nouveau rôle d'un compte s'applique à sa prochaine connexion.
 
 ## Structure du projet
 
@@ -140,9 +151,11 @@ Le menu en haut de chaque page indique le profil courant. La déconnexion se fai
 | `app/Controller/` | Les contrôleurs : reçoivent la requête et préparent la réponse |
 | `app/Model/` | Les modèles : accès aux tables |
 | `app/Middleware/` | Les vérifications avant une route (en-têtes de sécurité, droits) |
+| `app/Utils/` | Classes d'aide : session et connexion (`Auth`), validation des formulaires, graphiques (`ChartBuilder`), mise en forme (`Format`) |
 | `app/views/` | Les pages HTML (Twig) |
+| `public/css/app.css`, `public/js/app.js`, `public/fonts/` | Feuille de style, comportements du navigateur (lignes de commande, bouton « Envoi en cours »), polices hébergées ici |
 | `database/` | `schema.sql`, `seed.sql`, `init.php` : création de la base |
-| `docs/` | Modèle de données, répartition du binôme, suivi d'avancement |
+| `docs/` | Modèle de données, maquettes des écrans (`docs/maquettes/`), répartition du binôme, suivi d'avancement |
 | `tests/` | Tests PHPUnit |
 
 Le schéma de la base est expliqué dans [docs/modele-donnees.md](docs/modele-donnees.md).

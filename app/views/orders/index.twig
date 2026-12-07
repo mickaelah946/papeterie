@@ -1,0 +1,60 @@
+{% extends 'layout.twig' %}
+
+{% block title %}{{ auth.role == 'utilisateur' ? 'Mes commandes' : 'Commandes' }} — Papeterie{% endblock %}
+
+{% block body %}
+<div class="page-head">
+    <div>
+        <h1>{{ auth.role == 'utilisateur' ? 'Mes commandes' : 'Commandes' }}</h1>
+        <p class="page-sub">{{ total }} commande{{ total > 1 ? 's' : '' }} · page {{ page }} sur {{ totalPages }}</p>
+    </div>
+    <a href="{{ base_url }}orders/new" class="btn">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        Nouvelle commande
+    </a>
+</div>
+
+{% if orders is empty %}
+    <div class="card">
+        <div class="empty">
+            <div class="notebook notebook--strip" aria-hidden="true"></div>
+            <div class="empty__body">
+                <h2>Aucune commande pour le moment</h2>
+                <p>Choisissez un client et des produits pour enregistrer une première commande.</p>
+                <a href="{{ base_url }}orders/new" class="btn">Nouvelle commande</a>
+            </div>
+        </div>
+    </div>
+{% else %}
+    <div class="card card--flush">
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th scope="col">N°</th>
+                        <th scope="col">Date</th>
+                        <th scope="col">Client</th>
+                        <th scope="col">Statut</th>
+                        <th scope="col" class="text-right">Total</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for order in orders %}
+                        <tr>
+                            <td><a href="{{ base_url }}orders/{{ order.id }}" class="link-strong">#{{ order.id }}</a></td>
+                            <td class="muted">{{ order.created_at|date_fr }}</td>
+                            <td>{{ order.customer_name }}</td>
+                            <td>{% include 'partials/status.twig' with {status: order.status} %}</td>
+                            <td class="text-right num nowrap">{{ order.total|ar }} Ar</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <div class="table-footer">
+            <span>Commandes {{ first }} à {{ last }} sur {{ total }}</span>
+            {% include 'partials/pagination.twig' with {path: 'orders', params: {}} %}
+        </div>
+    </div>
+{% endif %}
+{% endblock %}

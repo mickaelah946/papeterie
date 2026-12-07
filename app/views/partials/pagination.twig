@@ -1,0 +1,17 @@
+{# Pagination.
+   Variables : page, totalPages, path (ex. « customers »), params (paramètres à garder dans les liens : recherche, tri…). #}
+{% if totalPages > 1 %}
+<nav class="pagination" aria-label="Pagination">
+    {% if page > 1 %}
+        <a class="btn btn--secondary" href="{{ base_url }}{{ path }}?{{ params|merge({page: page - 1})|url_encode }}">← Précédent</a>
+    {% else %}
+        <span class="is-disabled">← Précédent</span>
+    {% endif %}
+    <strong>Page {{ page }} / {{ totalPages }}</strong>
+    {% if page < totalPages %}
+        <a class="btn btn--secondary" href="{{ base_url }}{{ path }}?{{ params|merge({page: page + 1})|url_encode }}">Suivant →</a>
+    {% else %}
+        <span class="is-disabled">Suivant →</span>
+    {% endif %}
+</nav>
+{% endif %}
