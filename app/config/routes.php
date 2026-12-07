@@ -8,6 +8,7 @@
  * @var \App\Utils\Config $config
  */
 
+use App\Controller\CustomerController;
 use App\Controller\HomeController;
 use App\Controller\PostController;
 use App\Middleware\SecurityHeadersMiddleware;
@@ -19,6 +20,8 @@ $router->group('', function (Router $router) use ($config) {
 
     // Posts demo requires SimplePdo (PostController). Skip when DB is disabled.
     if (DatabaseFactory::isEnabled($config)) {
+        $router->get('/customers', [CustomerController::class, 'index']);
+
         $router->get('/posts', [PostController::class, 'index']);
         $router->get('/posts/@id:[0-9]+', [PostController::class, 'show']);
 
