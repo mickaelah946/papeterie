@@ -108,13 +108,28 @@ php database/init.php
 
 ## Comptes de démonstration
 
-Ces comptes sont dans `database/seed.sql`. Ils servent uniquement aux tests, **jamais en production**. La connexion sera utilisable quand l'étape « Authentification » sera faite.
+Ces comptes sont dans `database/seed.sql`. Ils servent uniquement aux tests, **jamais en production**. Connectez-vous sur `/login` (par exemple http://localhost:8001/login).
 
 | Rôle | E-mail | Mot de passe |
 |---|---|---|
 | Administrateur | admin@papeterie.test | Admin2026! |
 | Gestionnaire | gestion@papeterie.test | Gestion2026! |
 | Utilisateur | employe@papeterie.test | Employe2026! |
+
+## Comptes et profils
+
+L'application a 4 profils :
+
+| Profil | Comment l'obtenir |
+|---|---|
+| Visiteur | Personne n'est connecté. |
+| Utilisateur | S'inscrire sur `/register`. **Tout nouveau compte est « utilisateur »**, le formulaire ne permet pas de choisir autre chose. |
+| Gestionnaire | Attribué par un administrateur (colonne `role` de la table `users`). |
+| Administrateur | Attribué par un administrateur (colonne `role` de la table `users`). |
+
+Le menu en haut de chaque page indique le profil courant. La déconnexion se fait avec le bouton « Déconnexion » du menu.
+
+> **À venir :** les droits de chaque profil (qui peut voir ou modifier quoi) seront appliqués à l'étape « Protection des pages selon le rôle ». Pour l'instant, la connexion identifie l'utilisateur mais les pages ne sont pas encore protégées.
 
 ## Structure du projet
 
