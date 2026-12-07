@@ -1,10 +1,12 @@
 {% extends 'layout.twig' %}
 
-{% block title %}Nouveau client — Papeterie{% endblock %}
+{% block title %}{{ customer_id is null ? 'Nouveau client' : 'Modifier le client' }} — Papeterie{% endblock %}
 
 {% block body %}
+{% set editing = customer_id is not null %}
+{% set back_url = base_url ~ 'customers' ~ (editing ? '/' ~ customer_id : '') %}
 <div class="card">
-    <h1>Nouveau client</h1>
+    <h1>{{ editing ? 'Modifier le client' : 'Nouveau client' }}</h1>
     <p class="muted">Les champs marqués d'une étoile (<span class="required">*</span>) sont obligatoires.</p>
 
     {% if errors.form is defined %}
@@ -13,7 +15,7 @@
         <div class="alert alert-error" role="alert">Le formulaire contient des erreurs. Corrigez les champs signalés.</div>
     {% endif %}
 
-    <form method="post" action="{{ base_url }}customers">
+    <form method="post" action="{{ back_url }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 
         <div class="field{{ errors.name is defined ? ' has-error' : '' }}">
@@ -45,8 +47,8 @@
         </div>
 
         <div class="actions">
-            <button type="submit" class="btn">Enregistrer</button>
-            <a href="{{ base_url }}customers" class="btn btn-secondary">Annuler</a>
+            <button type="submit" class="btn">{{ editing ? 'Enregistrer les modifications' : 'Enregistrer' }}</button>
+            <a href="{{ back_url }}" class="btn btn-secondary">Annuler</a>
         </div>
     </form>
 </div>
