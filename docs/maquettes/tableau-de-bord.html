@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tableau de bord - Maquette Papeterie</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#2A4BD7;text-decoration:none}
+a:hover{color:#1F3AA8;text-decoration:underline}
+</style>
+</head>
+<body>
+<div style="min-height:100vh;background:#F5F6FA;font-family:Inter,system-ui,sans-serif;color:#1B2133">
+  <header style="width:100%;box-sizing:border-box;background:#fff;border-bottom:1px solid #DDE1EA;font-family:Inter,system-ui,sans-serif;color:#1B2133">
+  <div style="max-width:1200px;margin:0 auto;padding:8px 32px;box-sizing:border-box;min-height:64px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 28px">
+    <a href="produits.html" style="display:flex;align-items:center;gap:10px;font:700 21px 'Space Grotesk',Inter,sans-serif;color:#1B2133;letter-spacing:-0.01em">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#2A4BD7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 3v18M12.5 8h3.5M12.5 12h3.5"/></svg>
+      Papeterie
+    </a>
+    <nav aria-label="Navigation principale" style="display:flex;flex-wrap:wrap;align-items:center;gap:4px;flex:1 1 auto">
+      <a href="produits.html" style="display:inline-flex;align-items:center;min-height:40px;padding:0 12px;border-radius:8px;color:#1B2133;font:500 15px Inter,sans-serif">Produits</a>
+      <a href="clients-liste.html" style="display:inline-flex;align-items:center;min-height:40px;padding:0 12px;border-radius:8px;color:#1B2133;font:500 15px Inter,sans-serif">Clients</a>
+      <a href="commande.html" style="display:inline-flex;align-items:center;min-height:40px;padding:0 12px;border-radius:8px;color:#1B2133;font:500 15px Inter,sans-serif">Commandes</a>
+      <a href="tableau-de-bord.html" aria-current="page" style="display:inline-flex;align-items:center;min-height:40px;padding:0 12px;border-radius:8px;background:#E8ECFC;color:#1F3AA8;font:600 15px Inter,sans-serif">Tableau de bord</a>
+    </nav>
+    <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px">
+      <span style="font:500 15px Inter,sans-serif;color:#1B2133">Gestionnaire Test</span>
+      <span style="display:inline-flex;align-items:center;min-height:26px;padding:0 10px;border-radius:999px;background:#E8ECFC;color:#1F3AA8;font:600 13px Inter,sans-serif">gestionnaire</span>
+      <a href="connexion.html" style="display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:8px;border:1px solid #8791A5;background:#fff;color:#1B2133;font:500 15px Inter,sans-serif">Déconnexion</a>
+    </div>
+  </div>
+</header>
+  <main style="max-width:1200px;margin:0 auto;padding:32px;box-sizing:border-box">
+
+    <div style="display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:24px">
+      <div>
+        <h1 style="margin:0;font:700 32px/1.15 'Space Grotesk',Inter,sans-serif;letter-spacing:-0.01em">Tableau de bord</h1>
+        <p style="margin:6px 0 0;color:#5A6378;font-size:15px">Période du 01/12/2026 au 07/12/2026 · données au 07/12/2026</p>
+      </div>
+      <form style="display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px">
+        <div>
+          <label for="du" style="display:block;font:600 13px Inter,sans-serif;margin-bottom:4px">Du</label>
+          <input id="du" type="text" value="01/12/2026" style="width:130px;box-sizing:border-box;min-height:44px;padding:0 12px;border:1px solid #8791A5;border-radius:8px;font:400 15px Inter,sans-serif;color:#1B2133;background:#fff">
+        </div>
+        <div>
+          <label for="au" style="display:block;font:600 13px Inter,sans-serif;margin-bottom:4px">Au</label>
+          <input id="au" type="text" value="07/12/2026" style="width:130px;box-sizing:border-box;min-height:44px;padding:0 12px;border:1px solid #8791A5;border-radius:8px;font:400 15px Inter,sans-serif;color:#1B2133;background:#fff">
+        </div>
+        <a href="tableau-de-bord.html" style="display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border-radius:8px;background:#2A4BD7;color:#fff;font:600 15px Inter,sans-serif;text-decoration:none">Appliquer</a>
+      </form>
+    </div>
+
+    <!-- Chiffres clés -->
+    <div style="display:flex;flex-wrap:wrap;gap:20px;margin-bottom:20px">
+      <section style="flex:2 1 380px;min-width:0;background:#fff;border:1px solid #DDE1EA;border-radius:12px;padding:24px;box-sizing:border-box">
+        <p style="margin:0 0 6px;color:#5A6378;font-size:14px;font-weight:500">Chiffre d'affaires</p>
+        <p style="margin:0;font:700 56px/1.05 'Space Grotesk',Inter,sans-serif;letter-spacing:-0.02em">131 000 <span style="font:500 20px Inter,sans-serif;color:#5A6378;letter-spacing:0">Ar</span></p>
+        <p style="margin:10px 0 0;color:#5A6378;font-size:14px">Commandes annulées exclues</p>
+      </section>
+      <section style="flex:1 1 240px;min-width:0;background:#fff;border:1px solid #DDE1EA;border-radius:12px;padding:24px;box-sizing:border-box">
+        <p style="margin:0 0 6px;color:#5A6378;font-size:14px;font-weight:500">Commandes</p>
+        <p style="margin:0;font:700 34px/1.1 'Space Grotesk',Inter,sans-serif">6</p>
+        <p style="margin:10px 0 0;color:#5A6378;font-size:14px">3 en cours · 2 livrées · 1 annulée</p>
+      </section>
+      <section style="flex:1 1 240px;min-width:0;background:#fff;border:1px solid #DDE1EA;border-radius:12px;padding:24px;box-sizing:border-box">
+        <p style="margin:0 0 6px;color:#5A6378;font-size:14px;font-weight:500">Clients</p>
+        <p style="margin:0;font:700 34px/1.1 'Space Grotesk',Inter,sans-serif">4</p>
+        <p style="margin:10px 0 0;color:#5A6378;font-size:14px">Clients non supprimés</p>
+      </section>
+    </div>
+
+    <!-- Graphiques -->
+    <div style="display:flex;flex-wrap:wrap;gap:20px">
+
+      <section style="flex:1 1 440px;min-width:0;background:#fff;border:1px solid #DDE1EA;border-radius:12px;padding:24px;box-sizing:border-box">
+        <h2 style="margin:0;font:600 18px 'Space Grotesk',Inter,sans-serif">Produits les plus vendus</h2>
+        <p style="margin:4px 0 16px;color:#5A6378;font-size:14px">Quantité vendue sur la période</p>
+        <svg viewBox="0 0 560 236" width="100%" role="img" aria-label="Graphique en barres : quantité vendue par produit. Stylo bleu 26, Cahier 96 pages 25, Cahier 200 pages 10, Stylo noir 10, Crayon HB 5." style="display:block;max-width:100%;height:auto">
+          <path d="M140 8V206M266.67 8V206M393.33 8V206M520 8V206" stroke="#E6E9F0" stroke-width="1" fill="none"/>
+          <g font-family="Inter, system-ui, sans-serif" font-size="13" fill="#1B2133">
+            <text x="128" y="29" text-anchor="end">Stylo bleu</text>
+            <text x="128" y="69" text-anchor="end">Cahier 96 pages</text>
+            <text x="128" y="109" text-anchor="end">Cahier 200 pages</text>
+            <text x="128" y="149" text-anchor="end">Stylo noir</text>
+            <text x="128" y="189" text-anchor="end">Crayon HB</text>
+          </g>
+          <g fill="#2A4BD7">
+            <path d="M140 16H465.33A4 4 0 0 1 469.33 20V28A4 4 0 0 1 465.33 32H140Z"/>
+            <path d="M140 56H452.67A4 4 0 0 1 456.67 60V68A4 4 0 0 1 452.67 72H140Z"/>
+            <path d="M140 96H262.67A4 4 0 0 1 266.67 100V108A4 4 0 0 1 262.67 112H140Z"/>
+            <path d="M140 136H262.67A4 4 0 0 1 266.67 140V148A4 4 0 0 1 262.67 152H140Z"/>
+            <path d="M140 176H199.33A4 4 0 0 1 203.33 180V188A4 4 0 0 1 199.33 192H140Z"/>
+          </g>
+          <g font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600" fill="#1B2133">
+            <text x="477.33" y="29">26</text>
+            <text x="464.67" y="69">25</text>
+            <text x="274.67" y="109">10</text>
+            <text x="274.67" y="149">10</text>
+            <text x="211.33" y="189">5</text>
+          </g>
+          <g font-family="Inter, system-ui, sans-serif" font-size="12" fill="#5A6378" text-anchor="middle">
+            <text x="140" y="226">0</text>
+            <text x="266.67" y="226">10</text>
+            <text x="393.33" y="226">20</text>
+            <text x="520" y="226">30</text>
+          </g>
+        </svg>
+        <p style="margin:12px 0 0;font-size:14px"><a href="tableau-de-bord.html">Voir les données en tableau</a></p>
+      </section>
+
+      <section style="flex:1.3 1 480px;min-width:0;background:#fff;border:1px solid #DDE1EA;border-radius:12px;padding:24px;box-sizing:border-box">
+        <h2 style="margin:0;font:600 18px 'Space Grotesk',Inter,sans-serif">Chiffre d'affaires par jour</h2>
+        <p style="margin:4px 0 16px;color:#5A6378;font-size:14px">En Ar, du 01/12 au 07/12 (commandes annulées exclues)</p>
+        <svg viewBox="0 0 640 262" width="100%" role="img" aria-label="Graphique en ligne : chiffre d'affaires par jour en Ar. 01/12 : 0. 02/12 : 40 000. 03/12 : 44 000. 04/12 : 0. 05/12 : 39 500. 06/12 : 0. 07/12 : 7 500." style="display:block;max-width:100%;height:auto">
+          <path d="M56 183.2H612M56 142.4H612M56 101.6H612M56 60.8H612M56 20H612" stroke="#E6E9F0" stroke-width="1" fill="none"/>
+          <path d="M56 224H612" stroke="#C5CBD8" stroke-width="1" fill="none"/>
+          <g font-family="Inter, system-ui, sans-serif" font-size="12" fill="#5A6378" text-anchor="end">
+            <text x="48" y="228">0</text>
+            <text x="48" y="187.2">10K</text>
+            <text x="48" y="146.4">20K</text>
+            <text x="48" y="105.6">30K</text>
+            <text x="48" y="64.8">40K</text>
+            <text x="48" y="24">50K</text>
+          </g>
+          <g font-family="Inter, system-ui, sans-serif" font-size="12" fill="#5A6378" text-anchor="middle">
+            <text x="56" y="246">01/12</text>
+            <text x="148.67" y="246">02/12</text>
+            <text x="241.33" y="246">03/12</text>
+            <text x="334" y="246">04/12</text>
+            <text x="426.67" y="246">05/12</text>
+            <text x="519.33" y="246">06/12</text>
+            <text x="612" y="246">07/12</text>
+          </g>
+          <path d="M56 224L148.67 60.8L241.33 44.48L334 224L426.67 62.84L519.33 224L612 193.4L612 224Z" fill="#2A4BD7" fill-opacity="0.1"/>
+          <path d="M241.33 20V224" stroke="#C5CBD8" stroke-width="1" fill="none"/>
+          <path d="M56 224L148.67 60.8L241.33 44.48L334 224L426.67 62.84L519.33 224L612 193.4" stroke="#2A4BD7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+          <circle cx="241.33" cy="44.48" r="7" fill="#fff"/>
+          <circle cx="241.33" cy="44.48" r="5" fill="#2A4BD7"/>
+          <circle cx="612" cy="193.4" r="7" fill="#fff"/>
+          <circle cx="612" cy="193.4" r="5" fill="#2A4BD7"/>
+          <text x="600" y="180" text-anchor="end" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600" fill="#1B2133">7 500</text>
+          <rect x="272" y="20" width="130" height="60" rx="8" fill="#1B2133"/>
+          <g font-family="Inter, system-ui, sans-serif" fill="#fff">
+            <text x="284" y="38" font-size="12" fill="#C9D0E0">03/12/2026</text>
+            <text x="284" y="56" font-size="14" font-weight="600">44 000 Ar</text>
+            <text x="284" y="72" font-size="12" fill="#C9D0E0">1 commande</text>
+          </g>
+        </svg>
+        <p style="margin:12px 0 0;color:#5A6378;font-size:13px">Au survol d'un jour : date, montant et nombre de commandes (infobulle).</p>
+        <p style="margin:8px 0 0;font-size:14px"><a href="tableau-de-bord.html">Voir les données en tableau</a></p>
+      </section>
+
+    </div>
+  </main>
+</div>
+</body>
+</html>
