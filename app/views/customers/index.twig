@@ -12,9 +12,17 @@
 
 {% block body %}
 <div class="card">
-    <h1>Clients</h1>
+    <div class="page-head">
+        <h1>Clients</h1>
+        <a href="{{ base_url }}customers/new" class="btn">Ajouter un client</a>
+    </div>
+
+    {% if success %}
+        <div class="alert alert-success" role="status">{{ success }}</div>
+    {% endif %}
+
     {% if customers is empty %}
-        <p>Aucun client pour le moment.</p>
+        <p>Aucun client pour le moment. Ajoutez votre premier client pour pouvoir lui associer des commandes.</p>
     {% else %}
         <p class="muted">{{ customers|length }} client(s)</p>
         <table>
