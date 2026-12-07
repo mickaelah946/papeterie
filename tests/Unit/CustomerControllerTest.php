@@ -37,12 +37,12 @@ class CustomerControllerTest extends TestCase
         // render / request / response / redirect sont des méthodes « magiques » d'Engine.
         $this->app = $this->getMockBuilder(Engine::class)
             ->disableOriginalConstructor()
-            ->addMethods(['render', 'request', 'response', 'redirect'])
+            ->addMethods(['render', 'request', 'response', 'redirect', 'halt'])
             ->getMock();
 
         $this->db = $this->getMockBuilder(SimplePdo::class)
             ->disableOriginalConstructor()
-            ->onlyMethods(['insert', 'fetchAll'])
+            ->onlyMethods(['insert', 'fetchAll', 'fetchField'])
             ->getMock();
 
         $this->session = new ArraySession();
@@ -72,20 +72,106 @@ class CustomerControllerTest extends TestCase
         $this->app->method('request')->willReturn($request);
     }
 
-    public function testIndexRendersCustomersAndNoMessageByDefault(): void
+    /**
+     * @param array<string, mixed> $query Paramètres de l'adresse (?page=2)
+     */
+    private function get(array $query = []): void
+    {
+        $request = new Request([
+            'url' => '/customers',
+            'base' => '/',
+            'method' => 'GET',
+            'type' => '',
+            'query' => new Collection(),
+            'data' => new Collection(),
+        ]);
+        // Request::init() remplit « query » avec $_GET : on pose nos paramètres après, sans toucher à $_GET.
+        $request->query = new Collection($query);
+        $this->app->method('request')->willReturn($request);
+    }
+
+    public function testIndexRendersCustomersWithPaginationAndNoMessageByDefault(): void
     {
         $rows = [['id' => 1, 'name' => 'École Les Lys']];
+        $this->get();
+        $this->db->method('fetchField')->willReturn('7');
         $this->db->method('fetchAll')->willReturn($rows);
 
         $this->app->expects($this->once())
             ->method('render')
-            ->with('customers/index', ['customers' => $rows, 'success' => null]);
+            ->with('customers/index', [
+                'customers' => $rows,
+                'page' => 1,
+                'totalPages' => 3,
+                'total' => 7,
+                'success' => null,
+            ]);
+
+        $this->controller()->index();
+    }
+
+    /**
+     * @return array<string, array{array<string, mixed>, int, int}>
+     */
+    public function pageProvider(): array
+    {
+        return [
+            'page 2' => [['page' => '2'], 2, 3],
+            'absente' => [[], 1, 0],
+            'invalide' => [['page' => 'abc'], 1, 0],
+            'negative' => [['page' => '-4'], 1, 0],
+            'trop grande' => [['page' => '99'], 3, 6],
+        ];
+    }
+
+    /**
+     * @dataProvider pageProvider
+     *
+     * @param array<string, mixed> $query
+     */
+    public function testIndexPageAndOffset(array $query, int $expectedPage, int $expectedOffset): void
+    {
+        $this->get($query);
+        $this->db->method('fetchField')->willReturn('7'); // 7 clients, 3 par page : 3 pages
+        $this->db->expects($this->once())
+            ->method('fetchAll')
+            ->with($this->stringContains('LIMIT ? OFFSET ?'), [3, $expectedOffset])
+            ->willReturn([]);
+
+        $this->app->expects($this->once())
+            ->method('render')
+            ->with(
+                'customers/index',
+                $this->callback(static function (array $data) use ($expectedPage): bool {
+                    return $data['page'] === $expectedPage && $data['totalPages'] === 3;
+                })
+            );
+
+        $this->controller()->index();
+    }
+
+    public function testIndexWithNoCustomerStillHasOnePage(): void
+    {
+        $this->get();
+        $this->db->method('fetchField')->willReturn('0');
+        $this->db->method('fetchAll')->willReturn([]);
+
+        $this->app->expects($this->once())
+            ->method('render')
+            ->with(
+                'customers/index',
+                $this->callback(static function (array $data): bool {
+                    return $data['page'] === 1 && $data['totalPages'] === 1 && $data['total'] === 0;
+                })
+            );
 
         $this->controller()->index();
     }
 
     public function testIndexShowsFlashMessageOnlyOnce(): void
     {
+        $this->get();
+        $this->db->method('fetchField')->willReturn('0');
         $this->db->method('fetchAll')->willReturn([]);
         $this->session->set('flash_success', 'Bravo');
 
@@ -100,6 +186,38 @@ class CustomerControllerTest extends TestCase
         $this->controller()->index();
 
         $this->assertSame(['Bravo', null], $received);
+    }
+
+    public function testShowRendersCustomerAndFlashMessageOnce(): void
+    {
+        $customer = ['id' => 6, 'name' => 'Librairie Test'];
+        $this->db->method('fetchAll')->willReturn([$customer]);
+        $this->session->set('flash_success', 'Bravo');
+
+        $received = [];
+        $this->app->method('render')->willReturnCallback(
+            static function (string $template, array $data) use (&$received): void {
+                $received[] = [$template, $data['customer'], $data['success']];
+            }
+        );
+
+        $this->controller()->show('6');
+        $this->controller()->show(6);
+
+        $this->assertSame([
+            ['customers/show', $customer, 'Bravo'],
+            ['customers/show', $customer, null],
+        ], $received);
+    }
+
+    public function testShowUnknownCustomerIsNotFound(): void
+    {
+        $this->db->method('fetchAll')->willReturn([]);
+
+        $this->app->expects($this->never())->method('render');
+        $this->app->expects($this->once())->method('halt')->with(404);
+
+        $this->controller()->show('9999');
     }
 
     public function testCreateRendersEmptyFormWithToken(): void
@@ -137,7 +255,7 @@ class CustomerControllerTest extends TestCase
             ])
             ->willReturn('6');
         $this->app->expects($this->never())->method('render');
-        $this->app->expects($this->once())->method('redirect')->with('/customers');
+        $this->app->expects($this->once())->method('redirect')->with('/customers/6');
 
         $this->controller()->store();
 
