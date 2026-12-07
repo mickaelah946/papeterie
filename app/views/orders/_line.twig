@@ -1,0 +1,25 @@
+{# Une ligne du formulaire de commande.
+   Variables : index (numéro de la ligne dans le formulaire), line (product_id, quantity, price, total), error, groups (produits par catégorie). #}
+<tr class="order-line{% if error %} has-error{% endif %}">
+    <td>
+        <label class="sr-only" for="product-{{ index }}">Produit</label>
+        <select id="product-{{ index }}" name="lines[{{ index }}][product_id]">
+            <option value="">Choisir un produit</option>
+            {% for group in groups %}
+                <optgroup label="{{ group.name }}">
+                    {% for product in group.products %}
+                        <option value="{{ product.id }}" data-price="{{ product.price }}"{% if line.product_id == product.id %} selected{% endif %}>{{ product.name }}</option>
+                    {% endfor %}
+                </optgroup>
+            {% endfor %}
+        </select>
+        {% if error %}<span class="line-error">{{ error }}</span>{% endif %}
+    </td>
+    <td class="text-right num nowrap js-price">{{ line.price is null ? '—' : (line.price|ar ~ ' Ar') }}</td>
+    <td>
+        <label class="sr-only" for="quantity-{{ index }}">Quantité</label>
+        <input id="quantity-{{ index }}" name="lines[{{ index }}][quantity]" type="number" min="1" max="9999" value="{{ line.quantity }}">
+    </td>
+    <td class="text-right num nowrap js-line-total">{{ line.total is null ? '—' : (line.total|ar ~ ' Ar') }}</td>
+    <td class="text-right"><button type="button" class="link-button" data-remove-line>Retirer</button></td>
+</tr>

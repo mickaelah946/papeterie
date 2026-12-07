@@ -2,12 +2,14 @@
 
 {% block title %}Supprimer {{ customer.name }} — Papeterie{% endblock %}
 
+{% block page_class %} page--form{% endblock %}
+
 {% block body %}
-<div class="card">
-    <h1>Supprimer ce client ?</h1>
+<div class="card card--auth">
+    <h1 class="card__title--lg">Supprimer ce client ?</h1>
 
     {% if error %}
-        <div class="alert alert-error" role="alert">{{ error }}</div>
+        <div class="alert alert--error" role="alert">{{ error }}</div>
     {% endif %}
 
     <p>Vous allez supprimer le client <strong>{{ customer.name }}</strong>.</p>
@@ -15,9 +17,9 @@
 
     <form method="post" action="{{ base_url }}customers/{{ customer.id }}/delete">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <div class="actions">
-            <button type="submit" class="btn btn-danger">Oui, supprimer</button>
-            <a href="{{ base_url }}customers/{{ customer.id }}" class="btn btn-secondary">Annuler</a>
+        <div class="btn-row">
+            <button type="submit" class="btn btn--danger">Oui, supprimer</button>
+            <a href="{{ base_url }}customers/{{ customer.id }}" class="btn btn--secondary">Annuler</a>
         </div>
     </form>
 </div>

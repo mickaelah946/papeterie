@@ -2,10 +2,12 @@
 
 {% block title %}Page introuvable — Papeterie{% endblock %}
 
+{% block page_class %} page--form{% endblock %}
+
 {% block body %}
 <div class="card">
-    <h1>Page introuvable</h1>
+    <h1 class="card__title--lg">Page introuvable</h1>
     <p>La page demandée n'existe pas ou n'existe plus.</p>
-    <p><a href="{{ base_url }}customers">← Retour à la liste des clients</a></p>
+    <p class="mb-0"><a href="{{ base_url }}products">← Retour au catalogue</a></p>
 </div>
 {% endblock %}

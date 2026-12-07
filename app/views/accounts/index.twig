@@ -1,0 +1,70 @@
+{% extends 'layout.twig' %}
+
+{% block title %}Comptes et rôles — Papeterie{% endblock %}
+
+{% block body %}
+<div class="page-head">
+    <div>
+        <h1>Comptes et rôles</h1>
+        <p class="page-sub">{{ users|length }} compte{{ users|length > 1 ? 's' : '' }} · réservé aux administrateurs</p>
+    </div>
+</div>
+
+{% if error %}
+    <div class="alert alert--error" role="alert">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l10 18H2L12 3z"/><path d="M12 10v4M12 17.5v.5"/></svg>
+        <span>{{ error }}</span>
+    </div>
+{% endif %}
+
+<div class="alert alert--warning" role="note">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.5"/></svg>
+    <span>Le nouveau rôle s'applique à la prochaine connexion de la personne. Les nouveaux comptes créés par l'inscription sont toujours « utilisateur ».</span>
+</div>
+
+<div class="card card--flush">
+    <div class="table-wrap">
+        <table class="table table--wide">
+            <thead>
+                <tr>
+                    <th scope="col">Nom</th>
+                    <th scope="col">E-mail</th>
+                    <th scope="col">Inscrit le</th>
+                    <th scope="col">Rôle</th>
+                    <th scope="col"><span class="sr-only">Action</span></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for user in users %}
+                    {% set is_me = user.id == auth.user.id %}
+                    <tr>
+                        <td>
+                            <strong>{{ user.name }}</strong>
+                            {% if is_me %}<span class="badge badge--visitor">vous</span>{% endif %}
+                        </td>
+                        <td>{{ user.email }}</td>
+                        <td class="muted">{{ user.created_at|date_fr }}</td>
+                        <td>
+                            <form method="post" action="{{ base_url }}accounts/{{ user.id }}/role" id="role-form-{{ user.id }}">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                <label class="sr-only" for="role-{{ user.id }}">Rôle de {{ user.name }}</label>
+                                <select id="role-{{ user.id }}" name="role" class="select"{% if is_me %} disabled aria-describedby="me-note"{% endif %}>
+                                    {% for role in roles %}
+                                        <option value="{{ role }}"{% if role == user.role %} selected{% endif %}>{{ role }}</option>
+                                    {% endfor %}
+                                </select>
+                                {% if is_me %}<p class="hint" id="me-note">Vous ne pouvez pas changer votre propre rôle.</p>{% endif %}
+                            </form>
+                        </td>
+                        <td class="text-right">
+                            {% if not is_me %}
+                                <button type="submit" form="role-form-{{ user.id }}" class="btn btn--secondary btn--small">Enregistrer</button>
+                            {% endif %}
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

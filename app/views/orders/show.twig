@@ -1,0 +1,68 @@
+{% extends 'layout.twig' %}
+
+{% block title %}Commande #{{ order.id }} — Papeterie{% endblock %}
+
+{% block body %}
+<p class="back-link"><a href="{{ base_url }}orders">← {{ auth.role == 'utilisateur' ? 'Mes commandes' : 'Toutes les commandes' }}</a></p>
+
+<div class="page-head">
+    <div>
+        <h1>Commande #{{ order.id }}</h1>
+        <p class="page-sub">Passée le {{ order.created_at|date_fr }}</p>
+    </div>
+    {% include 'partials/status.twig' with {status: order.status} %}
+</div>
+
+<div class="cols">
+    <section class="card cols__side">
+        <h2>Informations</h2>
+        <dl class="details">
+            <dt>Client</dt>
+            <dd>
+                {% if order.customer_deleted %}
+                    {{ order.customer_name }} <span class="muted">(client supprimé)</span>
+                {% else %}
+                    <a href="{{ base_url }}customers/{{ order.customer_id }}">{{ order.customer_name }}</a>
+                {% endif %}
+            </dd>
+            <dt>Saisie par</dt>
+            <dd>{{ order.user_name }}</dd>
+            <dt>Statut</dt>
+            <dd>{{ order.status|status_label }}</dd>
+        </dl>
+    </section>
+
+    <section class="card card--flush cols__main">
+        <div class="card__head">
+            <h2>Lignes de la commande</h2>
+        </div>
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th scope="col">Produit</th>
+                        <th scope="col" class="text-right">Prix unitaire</th>
+                        <th scope="col" class="text-right">Quantité</th>
+                        <th scope="col" class="text-right">Total</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for line in lines %}
+                        <tr>
+                            <td>{{ line.product_name }}</td>
+                            <td class="text-right num nowrap">{{ line.unit_price|ar }} Ar</td>
+                            <td class="text-right num">{{ line.quantity }}</td>
+                            <td class="text-right num nowrap"><strong>{{ line.line_total|ar }} Ar</strong></td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <div class="total-box total-box--table">
+            <span>Total</span>
+            <strong>{{ order.total|ar }} <span class="unit">Ar</span></strong>
+        </div>
+    </section>
+</div>
+<p class="legend-note">Les prix sont ceux du jour de la commande : un changement de prix plus tard ne modifie pas cette commande.</p>
+{% endblock %}

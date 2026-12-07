@@ -8,10 +8,15 @@
  * @var \App\Utils\Config $config
  */
 
+use App\Controller\AccountController;
 use App\Controller\AuthController;
 use App\Controller\CustomerController;
+use App\Controller\DashboardController;
 use App\Controller\HomeController;
+use App\Controller\OrderController;
 use App\Controller\PostController;
+use App\Controller\ProductController;
+use App\Middleware\AdminMiddleware;
 use App\Middleware\LoggedInMiddleware;
 use App\Middleware\ManagerMiddleware;
 use App\Middleware\SecurityHeadersMiddleware;
@@ -30,14 +35,31 @@ $router->group('', function (Router $router) use ($config) {
         $router->post('/login', [AuthController::class, 'login']);
         $router->post('/logout', [AuthController::class, 'logout']);
 
-        // Voir les clients : utilisateur, gestionnaire et administrateur (il faut être connecté).
+        // Catalogue des produits : public (visiteurs compris).
+        $router->get('/products', [ProductController::class, 'index']);
+
+        // Voir les clients, voir et créer des commandes : utilisateur, gestionnaire et administrateur (il faut être connecté).
+        // Un utilisateur ne voit que les commandes qu'il a saisies (vérifié dans OrderController).
         $router->group('', function (Router $router) {
             $router->get('/customers', [CustomerController::class, 'index']);
             $router->get('/customers/@id:[0-9]+', [CustomerController::class, 'show']);
+
+            $router->get('/orders', [OrderController::class, 'index']);
+            $router->get('/orders/new', [OrderController::class, 'create']);
+            $router->post('/orders', [OrderController::class, 'store']);
+            $router->get('/orders/@id:[0-9]+', [OrderController::class, 'show']);
         }, [LoggedInMiddleware::class]);
 
-        // Créer, modifier, supprimer un client : gestionnaire et administrateur seulement.
+        // Gérer les comptes et les rôles : administrateur seulement.
         $router->group('', function (Router $router) {
+            $router->get('/accounts', [AccountController::class, 'index']);
+            $router->post('/accounts/@id:[0-9]+/role', [AccountController::class, 'updateRole']);
+        }, [AdminMiddleware::class]);
+
+        // Créer, modifier, supprimer un client, et voir le tableau de bord : gestionnaire et administrateur seulement.
+        $router->group('', function (Router $router) {
+            $router->get('/dashboard', [DashboardController::class, 'index']);
+
             $router->get('/customers/new', [CustomerController::class, 'create']);
             $router->post('/customers', [CustomerController::class, 'store']);
             $router->get('/customers/@id:[0-9]+/edit', [CustomerController::class, 'edit']);

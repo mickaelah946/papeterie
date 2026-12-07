@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Tests\Unit;
 
 use App\Controller\CustomerController;
+use App\Utils\Auth;
 use App\Utils\CsrfGuard;
+use App\Utils\Flash;
 use flight\database\SimplePdo;
 use flight\Engine;
 use flight\net\Request;
@@ -29,6 +31,9 @@ class CustomerControllerTest extends TestCase
     /** @var CsrfGuard */
     private $csrf;
 
+    /** @var Auth */
+    private $auth;
+
     /** @var Response */
     private $response;
 
@@ -47,13 +52,14 @@ class CustomerControllerTest extends TestCase
 
         $this->session = new ArraySession();
         $this->csrf = new CsrfGuard($this->session);
+        $this->auth = new Auth($this->session);
         $this->response = new Response();
         $this->app->method('response')->willReturn($this->response);
     }
 
     private function controller(): CustomerController
     {
-        return new CustomerController($this->app, $this->db, $this->session, $this->csrf);
+        return new CustomerController($this->app, $this->db, new Flash($this->session), $this->csrf, $this->auth);
     }
 
     /**
@@ -90,7 +96,7 @@ class CustomerControllerTest extends TestCase
         $this->app->method('request')->willReturn($request);
     }
 
-    public function testIndexRendersCustomersWithPaginationAndNoMessageByDefault(): void
+    public function testIndexRendersCustomersWithPagination(): void
     {
         $rows = [['id' => 1, 'name' => 'École Les Lys']];
         $this->get();
@@ -104,8 +110,86 @@ class CustomerControllerTest extends TestCase
                 'page' => 1,
                 'totalPages' => 3,
                 'total' => 7,
-                'success' => null,
+                'first' => 1,
+                'last' => 1,
+                'q' => '',
+                'sort' => 'created',
+                'sorts' => [
+                    'created' => 'Plus anciens d\'abord',
+                    'recent' => 'Plus récents d\'abord',
+                    'name' => 'Nom (A à Z)',
+                ],
+                'params' => [],
             ]);
+
+        $this->controller()->index();
+    }
+
+    public function testIndexSearchIsABoundParameterAndKeptInTheLinks(): void
+    {
+        $this->get(['q' => '  50%_off ', 'sort' => 'name']);
+
+        $this->db->expects($this->once())
+            ->method('fetchField')
+            ->with(
+                $this->logicalAnd($this->stringContains('LIKE ?'), $this->stringContains('deleted_at IS NULL')),
+                ['%50\\%\\_off%', '%50\\%\\_off%', '%50\\%\\_off%']
+            )
+            ->willReturn('0');
+        $this->db->expects($this->once())
+            ->method('fetchAll')
+            ->with(
+                $this->stringContains('ORDER BY name COLLATE NOCASE ASC, id ASC'),
+                ['%50\\%\\_off%', '%50\\%\\_off%', '%50\\%\\_off%', 3, 0]
+            )
+            ->willReturn([]);
+
+        $this->app->expects($this->once())
+            ->method('render')
+            ->with(
+                'customers/index',
+                $this->callback(static function (array $data): bool {
+                    return $data['q'] === '50%_off'
+                        && $data['sort'] === 'name'
+                        && $data['params'] === ['q' => '50%_off', 'sort' => 'name']
+                        && $data['first'] === 0
+                        && $data['last'] === 0;
+                })
+            );
+
+        $this->controller()->index();
+    }
+
+    /**
+     * @return array<string, array{array<string, mixed>, string}>
+     */
+    public function sortProvider(): array
+    {
+        return [
+            'par defaut' => [[], 'ORDER BY id ASC'],
+            'plus anciens' => [['sort' => 'created'], 'ORDER BY id ASC'],
+            'plus recents' => [['sort' => 'recent'], 'ORDER BY id DESC'],
+            'nom' => [['sort' => 'name'], 'ORDER BY name COLLATE NOCASE ASC, id ASC'],
+            'inconnu' => [['sort' => 'id; DROP TABLE customers'], 'ORDER BY id ASC'],
+            'tableau' => [['sort' => ['name']], 'ORDER BY id ASC'],
+        ];
+    }
+
+    /**
+     * Seules les clés de la liste autorisée peuvent choisir l'ordre : le texte reçu n'entre jamais dans le SQL.
+     *
+     * @dataProvider sortProvider
+     *
+     * @param array<string, mixed> $query
+     */
+    public function testIndexSortComesFromAnAllowedList(array $query, string $expectedOrderBy): void
+    {
+        $this->get($query);
+        $this->db->method('fetchField')->willReturn('4');
+        $this->db->expects($this->once())
+            ->method('fetchAll')
+            ->with($this->logicalAnd($this->stringContains($expectedOrderBy), $this->logicalNot($this->stringContains('DROP'))), [3, 0])
+            ->willReturn([]);
 
         $this->controller()->index();
     }
@@ -168,46 +252,58 @@ class CustomerControllerTest extends TestCase
         $this->controller()->index();
     }
 
-    public function testIndexShowsFlashMessageOnlyOnce(): void
+    public function testIndexLeavesTheFlashMessageToTheLayout(): void
     {
         $this->get();
         $this->db->method('fetchField')->willReturn('0');
         $this->db->method('fetchAll')->willReturn([]);
         $this->session->set('flash_success', 'Bravo');
 
-        $received = [];
-        $this->app->method('render')->willReturnCallback(
-            static function (string $template, array $data) use (&$received): void {
-                $received[] = $data['success'];
-            }
-        );
-
-        $this->controller()->index();
         $this->controller()->index();
 
-        $this->assertSame(['Bravo', null], $received);
+        // La page de mise en forme (layout.twig) lit et efface le message : la liste ne doit pas le consommer.
+        $this->assertSame('Bravo', $this->session->get('flash_success'));
     }
 
-    public function testShowRendersCustomerAndFlashMessageOnce(): void
+    public function testShowRendersCustomerWithHisOrders(): void
     {
         $customer = ['id' => 6, 'name' => 'Librairie Test'];
-        $this->db->method('fetchAll')->willReturn([$customer]);
-        $this->session->set('flash_success', 'Bravo');
+        $orders = [['id' => 2, 'status' => 'livree', 'created_at' => '2026-12-03T14:00:00Z', 'total' => '44000']];
+        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$customer], $orders);
 
-        $received = [];
-        $this->app->method('render')->willReturnCallback(
-            static function (string $template, array $data) use (&$received): void {
-                $received[] = [$template, $data['customer'], $data['success']];
-            }
-        );
+        $this->app->expects($this->once())
+            ->method('render')
+            ->with('customers/show', ['customer' => $customer, 'orders' => $orders]);
 
         $this->controller()->show('6');
-        $this->controller()->show(6);
+    }
 
-        $this->assertSame([
-            ['customers/show', $customer, 'Bravo'],
-            ['customers/show', $customer, null],
-        ], $received);
+    public function testShowAsManagerListsOrdersOfAllUsers(): void
+    {
+        $this->auth->login(2, 'Gestionnaire Test', 'gestionnaire');
+        $this->db->expects($this->exactly(2))
+            ->method('fetchAll')
+            ->withConsecutive(
+                [$this->anything(), [6]],
+                [$this->logicalNot($this->stringContains('o.user_id')), [6]]
+            )
+            ->willReturnOnConsecutiveCalls([['id' => 6, 'name' => 'Librairie Test']], []);
+
+        $this->controller()->show('6');
+    }
+
+    public function testShowAsUserListsOnlyHisOwnOrders(): void
+    {
+        $this->auth->login(3, 'Employe Test', 'utilisateur');
+        $this->db->expects($this->exactly(2))
+            ->method('fetchAll')
+            ->withConsecutive(
+                [$this->anything(), [6]],
+                [$this->stringContains('o.user_id = ?'), [6, 3]]
+            )
+            ->willReturnOnConsecutiveCalls([['id' => 6, 'name' => 'Librairie Test']], []);
+
+        $this->controller()->show('6');
     }
 
     public function testShowUnknownCustomerIsNotFound(): void

@@ -8,15 +8,15 @@ Maquettes des écrans principaux (étape 8). Pour les voir : ouvrir [index.html]
 |---|---|---|
 | [connexion.html](connexion.html) | Connexion | Oui |
 | [inscription.html](inscription.html) | Inscription | Oui |
-| [profils.html](profils.html) | Menus et droits des 4 profils | Non : le menu s'adapte au profil à construire |
-| [clients-liste.html](clients-liste.html) | Liste des clients | Oui (recherche et tri : proposés) |
-| [client-fiche.html](client-fiche.html) | Fiche d'un client | Oui (commandes du client : proposées) |
+| [profils.html](profils.html) | Menus et droits des 4 profils | Oui |
+| [clients-liste.html](clients-liste.html) | Liste des clients | Oui |
+| [client-fiche.html](client-fiche.html) | Fiche d'un client | Oui |
 | [client-formulaire.html](client-formulaire.html) | Formulaire client, avec erreurs de validation | Oui |
-| [etats.html](etats.html) | Succès, erreur, liste vide, chargement, confirmation de suppression, 403, 404, formulaire expiré | Oui, sauf l'indicateur de chargement |
-| [produits.html](produits.html) | Catalogue des produits | Non |
-| [commande.html](commande.html) | Nouvelle commande | Non |
-| [tableau-de-bord.html](tableau-de-bord.html) | Tableau de bord | Non |
-| [comptes.html](comptes.html) | Comptes et rôles (administrateur) | Non |
+| [etats.html](etats.html) | Succès, erreur, liste vide, chargement, confirmation de suppression, 403, 404, formulaire expiré | Oui |
+| [produits.html](produits.html) | Catalogue des produits | Oui |
+| [commande.html](commande.html) | Nouvelle commande | Oui |
+| [tableau-de-bord.html](tableau-de-bord.html) | Tableau de bord | Oui |
+| [comptes.html](comptes.html) | Comptes et rôles (administrateur) | Oui |
 
 ## Décisions de design
 
@@ -59,4 +59,4 @@ Les prix sont en ariary (« Ar »), d'après les adresses du jeu de données. Le
 
 ## Lien avec le code
 
-Le fichier `app/views/layout.twig` utilise déjà des variables CSS (`--bg`, `--panel`, `--text`, `--muted`, `--accent`, `--border`). Adopter cette palette revient à changer leurs valeurs : fond `#F5F6FA`, cartes `#FFFFFF`, texte `#1B2133`, texte secondaire `#5A6378`, accent `#2A4BD7`, bordure `#DDE1EA`.
+Ces maquettes sont réalisées dans l'application. La feuille de style [public/css/app.css](../../public/css/app.css) reprend la palette ci-dessus dans des variables CSS (`--bg`, `--panel`, `--text`, `--muted`, `--accent`, `--border`…), et les polices sont hébergées dans `public/fonts/` (la politique de sécurité de l'application n'autorise que son propre site).
