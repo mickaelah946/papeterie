@@ -24,6 +24,10 @@ $router->group('', function (Router $router) use ($config) {
         $router->get('/customers/new', [CustomerController::class, 'create']);
         $router->post('/customers', [CustomerController::class, 'store']);
         $router->get('/customers/@id:[0-9]+', [CustomerController::class, 'show']);
+        $router->get('/customers/@id:[0-9]+/edit', [CustomerController::class, 'edit']);
+        $router->post('/customers/@id:[0-9]+', [CustomerController::class, 'update']);
+        $router->get('/customers/@id:[0-9]+/delete', [CustomerController::class, 'confirmDelete']);
+        $router->post('/customers/@id:[0-9]+/delete', [CustomerController::class, 'delete']);
 
         $router->get('/posts', [PostController::class, 'index']);
         $router->get('/posts/@id:[0-9]+', [PostController::class, 'show']);
