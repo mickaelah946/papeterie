@@ -4,22 +4,32 @@ declare(strict_types=1);
 
 namespace App\Controller;
 
+use App\Utils\Auth;
 use App\Utils\CsrfGuard;
 use App\Utils\CustomerValidator;
+use App\Utils\Flash;
+use App\Utils\Pagination;
 use flight\database\SimplePdo;
 use flight\Engine;
-use flight\Session;
 use flight\util\Collection;
 
 /**
- * Clients : liste avec pagination, détail, création, modification et suppression (étape 6).
+ * Clients : liste (recherche, tri, pagination), détail, création, modification et suppression (étape 6).
  */
 class CustomerController
 {
     /** Nombre de clients affichés par page. */
     private const PER_PAGE = 3;
 
-    private const FLASH_KEY = 'flash_success';
+    /**
+     * Tris proposés : clé du formulaire => [libellé affiché, ORDER BY].
+     * Seules ces clés sont acceptées : le texte envoyé par le navigateur n'entre jamais dans la requête SQL.
+     */
+    private const SORTS = [
+        'created' => ['Plus anciens d\'abord', 'id ASC'],
+        'recent' => ['Plus récents d\'abord', 'id DESC'],
+        'name' => ['Nom (A à Z)', 'name COLLATE NOCASE ASC, id ASC'],
+    ];
 
     /** @var Engine<object> */
     private $app;
@@ -27,63 +37,87 @@ class CustomerController
     /** @var SimplePdo */
     private $db;
 
-    /** @var Session */
-    private $session;
+    /** @var Flash */
+    private $flash;
 
     /** @var CsrfGuard */
     private $csrf;
 
+    /** @var Auth */
+    private $auth;
+
     /**
      * @param Engine<object> $app
      */
-    public function __construct(Engine $app, SimplePdo $db, Session $session, CsrfGuard $csrf)
+    public function __construct(Engine $app, SimplePdo $db, Flash $flash, CsrfGuard $csrf, Auth $auth)
     {
         $this->app = $app;
         $this->db = $db;
-        $this->session = $session;
+        $this->flash = $flash;
         $this->csrf = $csrf;
+        $this->auth = $auth;
     }
 
     public function index(): void
     {
-        // Numéro de page demandé (?page=2). Absent ou invalide : page 1.
-        $page = filter_var($this->app->request()->query->page, FILTER_VALIDATE_INT);
-        if ($page === false || $page < 1) {
-            $page = 1;
+        $query = $this->app->request()->query->getData();
+
+        // Recherche (?q=) et tri (?sort=) : le tri vient d'une liste autorisée, la recherche est un paramètre lié.
+        $q = isset($query['q']) && is_string($query['q']) ? mb_substr(trim($query['q']), 0, 100) : '';
+        $sort = isset($query['sort']) && is_string($query['sort']) && isset(self::SORTS[$query['sort']]) ? $query['sort'] : 'created';
+
+        // Les clients supprimés (deleted_at rempli) ne sont ni comptés ni affichés.
+        $where = 'deleted_at IS NULL';
+        $params = [];
+        if ($q !== '') {
+            // % et _ saisis par la personne sont des caractères ordinaires, pas des jokers.
+            $like = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $q) . '%';
+            $where .= " AND (name LIKE ? ESCAPE '\\' OR email LIKE ? ESCAPE '\\' OR phone LIKE ? ESCAPE '\\')";
+            $params = [$like, $like, $like];
         }
 
-        // Les clients supprimés (deleted_at rempli) ne sont pas comptés.
-        $total = (int) $this->db->fetchField(
-            'SELECT COUNT(*) FROM customers WHERE deleted_at IS NULL'
-        );
-        $totalPages = max(1, (int) ceil($total / self::PER_PAGE));
-
-        // Page trop grande : on affiche la dernière page.
-        if ($page > $totalPages) {
-            $page = $totalPages;
-        }
-        $offset = ($page - 1) * self::PER_PAGE;
+        $total = (int) $this->db->fetchField('SELECT COUNT(*) FROM customers WHERE ' . $where, $params);
+        $paging = Pagination::resolve($query['page'] ?? null, $total, self::PER_PAGE);
 
         $customers = $this->db->fetchAll(
             'SELECT id, name, phone, email, created_at
              FROM customers
-             WHERE deleted_at IS NULL
-             ORDER BY id
+             WHERE ' . $where . '
+             ORDER BY ' . self::SORTS[$sort][1] . '
              LIMIT ? OFFSET ?',
-            [self::PER_PAGE, $offset]
+            array_merge($params, [self::PER_PAGE, $paging['offset']])
         );
+
+        // Paramètres à garder dans les liens de la pagination.
+        $keep = [];
+        if ($q !== '') {
+            $keep['q'] = $q;
+        }
+        if ($sort !== 'created') {
+            $keep['sort'] = $sort;
+        }
+
+        $sorts = [];
+        foreach (self::SORTS as $key => $definition) {
+            $sorts[$key] = $definition[0];
+        }
 
         $this->app->render('customers/index', [
             'customers' => $customers,
-            'page' => $page,
-            'totalPages' => $totalPages,
+            'page' => $paging['page'],
+            'totalPages' => $paging['totalPages'],
             'total' => $total,
-            'success' => $this->takeFlash(),
+            'first' => $total === 0 ? 0 : $paging['offset'] + 1,
+            'last' => $paging['offset'] + count($customers),
+            'q' => $q,
+            'sort' => $sort,
+            'sorts' => $sorts,
+            'params' => $keep,
         ]);
     }
 
     /**
-     * Détail d'un client (adresse /customers/1).
+     * Détail d'un client (adresse /customers/1), avec ses commandes.
      *
      * @param string|int $id
      */
@@ -97,9 +131,28 @@ class CustomerController
             return;
         }
 
+        // Les commandes du client en une seule requête (total calculé par SQL). Un utilisateur ne voit que les siennes.
+        $where = 'o.customer_id = ?';
+        $params = [(int) $customer['id']];
+        $user = $this->auth->user();
+        if ($user !== null && $user['role'] === Auth::ROLE_USER) {
+            $where .= ' AND o.user_id = ?';
+            $params[] = $user['id'];
+        }
+
+        $orders = $this->db->fetchAll(
+            'SELECT o.id, o.status, o.created_at, COALESCE(SUM(l.quantity * l.unit_price), 0) AS total
+             FROM orders o
+             LEFT JOIN order_lines l ON l.order_id = o.id
+             WHERE ' . $where . '
+             GROUP BY o.id
+             ORDER BY o.id DESC',
+            $params
+        );
+
         $this->app->render('customers/show', [
             'customer' => $customer,
-            'success' => $this->takeFlash(),
+            'orders' => $orders,
         ]);
     }
 
@@ -135,7 +188,7 @@ class CustomerController
         $id = $this->db->insert('customers', $result['data']);
 
         // On envoie vers la fiche du nouveau client : avec la pagination, il ne serait pas sur la première page de la liste.
-        $this->session->set(self::FLASH_KEY, 'Le client « ' . $result['data']['name'] . ' » a été ajouté.');
+        $this->flash->set('Le client « ' . $result['data']['name'] . ' » a été ajouté.');
         $this->app->redirect('/customers/' . $id);
     }
 
@@ -192,7 +245,7 @@ class CustomerController
 
         $this->db->update('customers', $result['data'], 'id = ? AND deleted_at IS NULL', [$customerId]);
 
-        $this->session->set(self::FLASH_KEY, 'Le client « ' . $result['data']['name'] . ' » a été modifié.');
+        $this->flash->set('Le client « ' . $result['data']['name'] . ' » a été modifié.');
         $this->app->redirect('/customers/' . $customerId);
     }
 
@@ -239,7 +292,7 @@ class CustomerController
             [(int) $customer['id']]
         );
 
-        $this->session->set(self::FLASH_KEY, 'Le client « ' . (string) $customer['name'] . ' » a été supprimé.');
+        $this->flash->set('Le client « ' . (string) $customer['name'] . ' » a été supprimé.');
         $this->app->redirect('/customers');
     }
 
@@ -268,21 +321,6 @@ class CustomerController
     private function nullableString($value): ?string
     {
         return is_string($value) && $value !== '' ? $value : null;
-    }
-
-    /**
-     * Message de succès laissé par une action précédente : lu une seule fois, puis effacé.
-     */
-    private function takeFlash(): ?string
-    {
-        $message = $this->session->get(self::FLASH_KEY);
-        if ($message === null) {
-            return null;
-        }
-
-        $this->session->delete(self::FLASH_KEY);
-
-        return is_string($message) ? $message : null;
     }
 
     /**

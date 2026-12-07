@@ -1,0 +1,135 @@
+{% extends 'layout.twig' %}
+
+{% block title %}Tableau de bord — Papeterie{% endblock %}
+
+{% block body %}
+<div class="page-head">
+    <div>
+        <h1>Tableau de bord</h1>
+        <p class="page-sub">Période du {{ from|date_fr }} au {{ to|date_fr }} · données au {{ today|date_fr }}</p>
+    </div>
+    <form method="get" action="{{ base_url }}dashboard" class="period">
+        <div class="field">
+            <label for="from">Du</label>
+            <input id="from" name="from" type="date" value="{{ from }}" required>
+        </div>
+        <div class="field">
+            <label for="to">Au</label>
+            <input id="to" name="to" type="date" value="{{ to }}" required>
+        </div>
+        <button type="submit" class="btn">Appliquer</button>
+    </form>
+</div>
+
+{% if error %}
+    <div class="alert alert--error" role="alert">{{ error }}</div>
+{% endif %}
+
+<div class="kpis">
+    <section class="card tile tile--hero">
+        <p class="tile__label">Chiffre d'affaires</p>
+        <p class="tile__value">{{ revenue|ar }} <span>Ar</span></p>
+        <p class="tile__note">Commandes annulées exclues</p>
+    </section>
+    <section class="card tile">
+        <p class="tile__label">Commandes</p>
+        <p class="tile__value">{{ orders_total }}</p>
+        <p class="tile__note">{{ statuses.en_cours }} en cours · {{ statuses.livree }} livrée{{ statuses.livree > 1 ? 's' : '' }} · {{ statuses.annulee }} annulée{{ statuses.annulee > 1 ? 's' : '' }}</p>
+    </section>
+    <section class="card tile">
+        <p class="tile__label">Clients</p>
+        <p class="tile__value">{{ customers_total }}</p>
+        <p class="tile__note">Clients non supprimés</p>
+    </section>
+</div>
+
+{% if line is null %}
+    <div class="card">
+        <div class="empty">
+            <div class="notebook notebook--strip" aria-hidden="true"></div>
+            <div class="empty__body">
+                <h2>Aucune vente sur cette période</h2>
+                <p class="mb-0">Choisissez une autre période, ou enregistrez une commande. Les commandes annulées ne sont pas comptées.</p>
+            </div>
+        </div>
+    </div>
+{% else %}
+    <div class="charts">
+        <section class="card">
+            <h2>Produits les plus vendus</h2>
+            <p class="muted small chart-sub">Quantité vendue sur la période</p>
+            {% if bars is null %}
+                <p class="mb-0">Aucune vente sur cette période.</p>
+            {% else %}
+                <svg class="chart" viewBox="0 0 {{ bars.width }} {{ bars.height }}" width="100%" role="img" aria-label="Graphique en barres : quantité vendue par produit. {{ bars.description }}.">
+                    <path class="chart-grid" d="{{ bars.grid }}"/>
+                    <g class="chart-text" text-anchor="end">
+                        {% for row in bars.rows %}<text x="128" y="{{ row.name_y }}">{{ row.label }}</text>{% endfor %}
+                    </g>
+                    <g class="chart-bar">
+                        {% for row in bars.rows %}{% if row.path != '' %}<path d="{{ row.path }}"/>{% endif %}{% endfor %}
+                    </g>
+                    <g class="chart-value">
+                        {% for row in bars.rows %}<text x="{{ row.value_x }}" y="{{ row.value_y }}">{{ row.value }}</text>{% endfor %}
+                    </g>
+                    <g class="chart-axis" text-anchor="middle">
+                        {% for tick in bars.ticks %}<text x="{{ tick.x }}" y="{{ bars.tick_y }}">{{ tick.label }}</text>{% endfor %}
+                    </g>
+                </svg>
+                <details class="data-table">
+                    <summary>Voir les données en tableau</summary>
+                    <table class="table">
+                        <thead><tr><th scope="col">Produit</th><th scope="col" class="text-right">Quantité vendue</th></tr></thead>
+                        <tbody>
+                            {% for row in bars.rows %}
+                                <tr><td>{{ row.label }}</td><td class="text-right num">{{ row.value }}</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </details>
+            {% endif %}
+        </section>
+
+        <section class="card card--wide">
+            <h2>Chiffre d'affaires par jour</h2>
+            <p class="muted small chart-sub">En Ar, du {{ from|date_fr }} au {{ to|date_fr }} (commandes annulées exclues)</p>
+            <svg class="chart" viewBox="0 0 {{ line.width }} {{ line.height }}" width="100%" role="img" aria-label="Graphique en ligne : chiffre d'affaires par jour, en Ar. {{ line.description }}.">
+                <path class="chart-grid" d="{{ line.grid }}"/>
+                <path class="chart-base" d="{{ line.baseline }}"/>
+                <g class="chart-axis" text-anchor="end">
+                    {% for tick in line.y_ticks %}<text x="48" y="{{ tick.y }}">{{ tick.label }}</text>{% endfor %}
+                </g>
+                <g class="chart-axis" text-anchor="middle">
+                    {% for tick in line.x_labels %}<text x="{{ tick.x }}" y="246">{{ tick.label }}</text>{% endfor %}
+                </g>
+                <path class="chart-area" d="{{ line.area }}"/>
+                <path class="chart-crosshair" d="M{{ line.peak.x }} 20V224"/>
+                <path class="chart-line" d="{{ line.line }}"/>
+                <circle class="chart-ring" cx="{{ line.peak.x }}" cy="{{ line.peak.y }}" r="7"/>
+                <circle class="chart-dot" cx="{{ line.peak.x }}" cy="{{ line.peak.y }}" r="5"/>
+                {% if line.last.show_label %}
+                    <circle class="chart-ring" cx="{{ line.last.x }}" cy="{{ line.last.y }}" r="7"/>
+                    <circle class="chart-dot" cx="{{ line.last.x }}" cy="{{ line.last.y }}" r="5"/>
+                    <text class="chart-value" x="{{ line.last.label_x }}" y="{{ line.last.label_y }}" text-anchor="end">{{ line.last.value|ar }}</text>
+                {% endif %}
+                <rect class="chart-tip" x="{{ line.peak.box_x }}" y="{{ line.peak.box_y }}" width="130" height="60" rx="8"/>
+                <text class="chart-tip-small" x="{{ line.peak.text_x }}" y="{{ line.peak.box_y + 18 }}">{{ line.peak.title }}</text>
+                <text class="chart-tip-main" x="{{ line.peak.text_x }}" y="{{ line.peak.box_y + 36 }}">{{ line.peak.value|ar }} Ar</text>
+                <text class="chart-tip-small" x="{{ line.peak.text_x }}" y="{{ line.peak.box_y + 52 }}">{{ line.peak.detail }}</text>
+            </svg>
+            <p class="muted small chart-sub">L'infobulle signale le meilleur jour de la période.</p>
+            <details class="data-table">
+                <summary>Voir les données en tableau</summary>
+                <table class="table">
+                    <thead><tr><th scope="col">Jour</th><th scope="col" class="text-right">Commandes</th><th scope="col" class="text-right">Chiffre d'affaires</th></tr></thead>
+                    <tbody>
+                        {% for day in days %}
+                            <tr><td>{{ day.title }}</td><td class="text-right num">{{ day.orders }}</td><td class="text-right num nowrap">{{ day.value|ar }} Ar</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </details>
+        </section>
+    </div>
+{% endif %}
+{% endblock %}

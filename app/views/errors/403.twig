@@ -2,10 +2,12 @@
 
 {% block title %}Accès refusé — Papeterie{% endblock %}
 
+{% block page_class %} page--form{% endblock %}
+
 {% block body %}
 <div class="card">
-    <h1>Accès refusé</h1>
-    <p>Votre rôle ne permet pas d'ouvrir cette page.</p>
-    <p><a href="{{ base_url }}">← Retour à l'accueil</a></p>
+    <h1 class="card__title--lg">Accès refusé</h1>
+    <p>Votre profil <span class="badge">{{ auth.role }}</span> ne permet pas d'ouvrir cette page.</p>
+    <p class="mb-0"><a href="{{ base_url }}products">← Retour au catalogue</a></p>
 </div>
 {% endblock %}

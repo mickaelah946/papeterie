@@ -2,34 +2,73 @@
 
 {% block title %}{{ customer.name }} — Papeterie{% endblock %}
 
-{% block head %}
-<style nonce="{{ csp_nonce }}">
-    dl { margin: 1rem 0 0; }
-    dt { color: var(--muted); font-size: 0.9rem; margin-top: 0.75rem; }
-    dd { margin: 0.1rem 0 0; }
-</style>
-{% endblock %}
-
 {% block body %}
-<div class="card">
-    <p class="muted"><a href="{{ base_url }}customers">← Tous les clients</a></p>
-    {% if success %}
-        <div class="alert alert-success" role="status">{{ success }}</div>
-    {% endif %}
+{% set can_edit = auth.role == 'gestionnaire' or auth.role == 'administrateur' %}
+
+<p class="back-link"><a href="{{ base_url }}customers">← Tous les clients</a></p>
+
+<div class="page-head">
     <h1>{{ customer.name }}</h1>
-    <dl>
-        <dt>Téléphone</dt>
-        <dd>{{ customer.phone|default('—') }}</dd>
-        <dt>Email</dt>
-        <dd>{{ customer.email|default('—') }}</dd>
-        <dt>Adresse</dt>
-        <dd>{{ customer.address|default('—') }}</dd>
-        <dt>Créé le</dt>
-        <dd>{{ customer.created_at|slice(0, 10) }}</dd>
-    </dl>
-    <div class="actions">
-        <a href="{{ base_url }}customers/{{ customer.id }}/edit" class="btn">Modifier</a>
-        <a href="{{ base_url }}customers/{{ customer.id }}/delete" class="btn btn-danger">Supprimer</a>
-    </div>
+    {% if can_edit %}
+        <div class="btn-row">
+            <a href="{{ base_url }}customers/{{ customer.id }}/edit" class="btn">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>
+                Modifier
+            </a>
+            <a href="{{ base_url }}customers/{{ customer.id }}/delete" class="btn btn--danger-outline">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg>
+                Supprimer
+            </a>
+        </div>
+    {% endif %}
+</div>
+
+<div class="cols">
+    <section class="card cols__side">
+        <h2>Coordonnées</h2>
+        <dl class="details">
+            <dt>Téléphone</dt>
+            <dd>{{ customer.phone|default('—') }}</dd>
+            <dt>E-mail</dt>
+            <dd>{{ customer.email|default('—') }}</dd>
+            <dt>Adresse</dt>
+            <dd>{{ customer.address|default('—') }}</dd>
+            <dt>Client depuis le</dt>
+            <dd>{{ customer.created_at|date_fr }}</dd>
+        </dl>
+    </section>
+
+    <section class="card card--flush cols__main">
+        <div class="card__head">
+            <h2>{{ auth.role == 'utilisateur' ? 'Vos commandes pour ce client' : 'Commandes de ce client' }}</h2>
+            <a href="{{ base_url }}orders/new?customer={{ customer.id }}" class="link-strong">Nouvelle commande</a>
+        </div>
+        {% if orders is empty %}
+            <p class="muted card__empty">Aucune commande pour ce client.</p>
+        {% else %}
+            <div class="table-wrap">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th scope="col">N°</th>
+                            <th scope="col">Date</th>
+                            <th scope="col">Statut</th>
+                            <th scope="col" class="text-right">Total</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for order in orders %}
+                            <tr>
+                                <td><a href="{{ base_url }}orders/{{ order.id }}" class="link-strong">#{{ order.id }}</a></td>
+                                <td class="muted">{{ order.created_at|date_fr }}</td>
+                                <td>{% include 'partials/status.twig' with {status: order.status} %}</td>
+                                <td class="text-right num nowrap">{{ order.total|ar }} Ar</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% endif %}
+    </section>
 </div>
 {% endblock %}

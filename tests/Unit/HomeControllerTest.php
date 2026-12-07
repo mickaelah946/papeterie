@@ -4,40 +4,23 @@ declare(strict_types=1);
 
 namespace Tests\Unit;
 
-use App\Utils\Config;
 use App\Controller\HomeController;
 use flight\Engine;
 use PHPUnit\Framework\TestCase;
 
 class HomeControllerTest extends TestCase
 {
-    public function testIndexRendersWelcomeViaEngine(): void
+    public function testIndexRedirectsToTheProductCatalogue(): void
     {
-        // render() is a mapped Engine method (via __call), not a real method
+        // redirect() est une méthode « magique » d'Engine, pas une vraie méthode
         $app = $this->getMockBuilder(Engine::class)
             ->disableOriginalConstructor()
-            ->addMethods(['render'])
+            ->addMethods(['redirect'])
             ->getMock();
 
-        $app->expects($this->once())
-            ->method('render')
-            ->with(
-                'welcome',
-                $this->callback(static function (array $data): bool {
-                    return isset($data['message'], $data['env'], $data['debug'])
-                        && $data['env'] === 'testing'
-                        && $data['debug'] === true;
-                })
-            );
+        $app->expects($this->once())->method('redirect')->with('/products');
 
-        $config = new Config([
-            'app' => [
-                'env' => 'testing',
-                'debug' => true,
-            ],
-        ]);
-
-        $controller = new HomeController($app, $config);
+        $controller = new HomeController($app);
         $controller->index();
     }
 }
