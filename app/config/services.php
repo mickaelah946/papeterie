@@ -98,6 +98,11 @@ $app->map('notFound', function () use ($app, $twig) {
     $app->halt(404, $twig->render('errors/404.twig'));
 });
 
+// Page 403 : la personne est connectée, mais son rôle n'a pas le droit d'ouvrir cette page.
+$app->map('forbidden', function () use ($app, $twig) {
+    $app->halt(403, $twig->render('errors/403.twig'));
+});
+
 // ---------------------------------------------------------------------------
 // Session (flightphp/session)
 // ---------------------------------------------------------------------------
