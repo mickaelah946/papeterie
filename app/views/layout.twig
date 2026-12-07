@@ -1,137 +1,61 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="fr">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{% block title %}FlightPHP Skeleton{% endblock %}</title>
-    <style nonce="{{ csp_nonce }}">
-        :root {
-            --bg: #0f1419;
-            --panel: #1a2332;
-            --text: #e7ecf3;
-            --muted: #8b9bb4;
-            --accent: #3d8bfd;
-            --border: #2a3548;
-        }
-        * { box-sizing: border-box; }
-        body {
-            margin: 0;
-            font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-            background: var(--bg);
-            color: var(--text);
-            line-height: 1.5;
-            min-height: 100vh;
-        }
-        a { color: var(--accent); text-decoration: none; }
-        a:hover { text-decoration: underline; }
-        header {
-            border-bottom: 1px solid var(--border);
-            padding: 1rem 1.5rem;
-            display: flex;
-            gap: 1.5rem;
-            align-items: center;
-            background: var(--panel);
-        }
-        header .brand { font-weight: 700; letter-spacing: 0.02em; }
-        header nav { display: flex; gap: 1rem; font-size: 0.95rem; }
-        main { max-width: 720px; margin: 2rem auto; padding: 0 1.5rem; }
-        .card {
-            background: var(--panel);
-            border: 1px solid var(--border);
-            border-radius: 10px;
-            padding: 1.5rem;
-            margin-bottom: 1rem;
-        }
-        h1 { margin-top: 0; font-size: 1.75rem; }
-        .muted { color: var(--muted); font-size: 0.9rem; }
-        ul.posts { list-style: none; padding: 0; margin: 0; }
-        ul.posts li { padding: 0.75rem 0; border-bottom: 1px solid var(--border); }
-        ul.posts li:last-child { border-bottom: none; }
-        .page-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
-        .page-head h1 { margin-bottom: 0; }
-        .btn {
-            display: inline-block;
-            background: var(--accent);
-            color: #fff;
-            border: 0;
-            border-radius: 6px;
-            padding: 0.55rem 1rem;
-            font: inherit;
-            cursor: pointer;
-        }
-        .btn:hover { filter: brightness(1.1); text-decoration: none; }
-        .btn-secondary { background: transparent; border: 1px solid var(--border); color: var(--text); }
-        .btn-danger { background: #c0392b; }
-        .btn-small { padding: 0.25rem 0.65rem; font-size: 0.9rem; }
-        header .auth { margin-left: auto; display: flex; align-items: center; gap: 0.9rem; font-size: 0.95rem; }
-        header .auth form { margin: 0; }
-        .role {
-            background: #0b1018;
-            border: 1px solid var(--border);
-            border-radius: 999px;
-            padding: 0.05rem 0.55rem;
-            color: var(--muted);
-            font-size: 0.8rem;
-        }
-        .hint { color: var(--muted); margin: 0.3rem 0 0; font-size: 0.85rem; }
-        .alert { border-radius: 6px; padding: 0.7rem 1rem; margin: 1rem 0; border: 1px solid; }
-        .alert-success { background: #12301f; border-color: #1f7a45; color: #b9f0cf; }
-        .alert-error { background: #3a1820; border-color: #b4414f; color: #ffc9d0; }
-        .field { margin-bottom: 1rem; }
-        .field label { display: block; margin-bottom: 0.3rem; font-weight: 600; }
-        .field input {
-            width: 100%;
-            padding: 0.55rem 0.7rem;
-            background: var(--bg);
-            color: var(--text);
-            border: 1px solid var(--border);
-            border-radius: 6px;
-            font: inherit;
-        }
-        .field input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
-        .field.has-error input { border-color: #e5606f; }
-        .field .error { color: #ff8b98; margin: 0.3rem 0 0; font-size: 0.9rem; }
-        .required { color: #ff8b98; }
-        .actions { display: flex; gap: 0.75rem; margin-top: 1.5rem; }
-        code {
-            background: #0b1018;
-            padding: 0.15rem 0.4rem;
-            border-radius: 4px;
-            font-size: 0.9em;
-        }
-    </style>
+    <title>{% block title %}Papeterie{% endblock %}</title>
+    <link rel="stylesheet" href="{{ base_url }}css/app.css">
     {% block head %}{% endblock %}
-        {% include 'partials/chargement.twig' %}
 </head>
 <body>
-    <header>
-        <div class="brand">FlightPHP</div>
-        <nav>
-            <a href="{{ base_url }}">Home</a>
-            <a href="{{ base_url }}customers">Clients</a>
-            <a href="{{ base_url }}posts">Posts</a>
-            <a href="{{ base_url }}api/posts">API</a>
-        </nav>
-        <div class="auth">
-            {% if auth.check %}
-                <span class="who">{{ auth.user.name }} <span class="role">{{ auth.role }}</span></span>
-                <form method="post" action="{{ base_url }}logout">
-                    <input type="hidden" name="csrf_token" value="{{ csrf.token }}">
-                    <button type="submit" class="btn btn-secondary btn-small">Déconnexion</button>
-                </form>
-            {% else %}
-                <span class="role">visiteur</span>
-                <a href="{{ base_url }}login">Connexion</a>
-                <a href="{{ base_url }}register">Inscription</a>
-            {% endif %}
+    {% set role = auth.role %}
+    {% set path = current_path %}
+    <header class="site-header">
+        <div class="site-header__inner">
+            <a href="{{ base_url }}products" class="brand">
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 3v18M12.5 8h3.5M12.5 12h3.5"/></svg>
+                Papeterie
+            </a>
+            <nav class="nav" aria-label="Navigation principale">
+                <a href="{{ base_url }}products"{% if path starts with '/products' %} class="is-active" aria-current="page"{% endif %}>Produits</a>
+                {% if role != 'visiteur' %}
+                    <a href="{{ base_url }}customers"{% if path starts with '/customers' %} class="is-active" aria-current="page"{% endif %}>Clients</a>
+                    <a href="{{ base_url }}orders"{% if path starts with '/orders' %} class="is-active" aria-current="page"{% endif %}>{{ role == 'utilisateur' ? 'Mes commandes' : 'Commandes' }}</a>
+                {% endif %}
+                {% if role == 'gestionnaire' or role == 'administrateur' %}
+                    <a href="{{ base_url }}dashboard"{% if path starts with '/dashboard' %} class="is-active" aria-current="page"{% endif %}>Tableau de bord</a>
+                {% endif %}
+                {% if role == 'administrateur' %}
+                    <a href="{{ base_url }}accounts"{% if path starts with '/accounts' %} class="is-active" aria-current="page"{% endif %}>Comptes</a>
+                {% endif %}
+            </nav>
+            <div class="account">
+                {% if auth.check %}
+                    <span class="account__name">{{ auth.user.name }}</span>
+                    <span class="badge">{{ role }}</span>
+                    <form method="post" action="{{ base_url }}logout">
+                        <input type="hidden" name="csrf_token" value="{{ csrf.token }}">
+                        <button type="submit" class="btn btn--secondary btn--small">Déconnexion</button>
+                    </form>
+                {% else %}
+                    <span class="badge badge--visitor">visiteur</span>
+                    <a href="{{ base_url }}login" class="btn btn--secondary btn--small">Connexion</a>
+                    <a href="{{ base_url }}register" class="btn btn--small">Inscription</a>
+                {% endif %}
+            </div>
         </div>
     </header>
-    <main>
+    <main class="page{% block page_class %}{% endblock %}">
         {% set flash_message = flash.take %}
         {% if flash_message %}
-            <div class="alert alert-success" role="status">{{ flash_message }}</div>
+            <div class="alert alert--success" role="status">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.8"/></svg>
+                <span>{{ flash_message }}</span>
+            </div>
         {% endif %}
         {% block body %}{% endblock %}
     </main>
+    {# Le script porte le nonce : la politique de sécurité (strict-dynamic) refuse les scripts sans nonce. #}
+    <script src="{{ base_url }}js/app.js" nonce="{{ csp_nonce }}" defer></script>
 </body>
 </html>

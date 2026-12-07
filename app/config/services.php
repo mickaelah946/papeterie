@@ -19,6 +19,7 @@ use App\Utils\Config;
 use App\Utils\CsrfGuard;
 use App\Utils\DatabaseFactory;
 use App\Utils\Flash;
+use App\Utils\Format;
 use Dice\Dice;
 use flight\database\SimplePdo;
 use flight\debug\tracy\TracyExtensionLoader;
@@ -27,6 +28,7 @@ use flight\Session;
 use Tracy\Debugger;
 use Twig\Environment;
 use Twig\Loader\FilesystemLoader;
+use Twig\TwigFilter;
 
 // Runway loads config.php then services.php for config:get/set. No Engine yet.
 if (!isset($app) || !($app instanceof Engine) || !($config instanceof Config)) {
@@ -85,6 +87,15 @@ $twig->addGlobal('csp_nonce', $nonce);
 $twig->addGlobal('app_env', $config->env());
 // Always trailing slash so {{ base_url }}posts joins correctly under subpaths
 $twig->addGlobal('base_url', $config->baseUrl());
+
+// Adresse de la page affichée (sans le dossier de base ni les paramètres) : sert à repérer le lien actif du menu.
+$requestPath = parse_url($app->request()->url, PHP_URL_PATH);
+$twig->addGlobal('current_path', is_string($requestPath) && $requestPath !== '' ? $requestPath : '/');
+
+// Filtres d'affichage : {{ total|ar }} (131 000), {{ date|date_fr }} (07/12/2026), {{ status|status_label }}.
+$twig->addFilter(new TwigFilter('ar', [Format::class, 'money']));
+$twig->addFilter(new TwigFilter('date_fr', [Format::class, 'dateFr']));
+$twig->addFilter(new TwigFilter('status_label', [Format::class, 'statusLabel']));
 
 // Map Flight render → Twig (single documented view path)
 $app->map('render', function (string $template, array $data = []) use ($app, $twig) {
