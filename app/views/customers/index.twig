@@ -1,0 +1,42 @@
+{% extends 'layout.twig' %}
+
+{% block title %}Clients — Papeterie{% endblock %}
+
+{% block head %}
+<style nonce="{{ csp_nonce }}">
+    table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
+    th, td { text-align: left; padding: 0.6rem 0.5rem; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; font-size: 0.9rem; }
+</style>
+{% endblock %}
+
+{% block body %}
+<div class="card">
+    <h1>Clients</h1>
+    {% if customers is empty %}
+        <p>Aucun client pour le moment.</p>
+    {% else %}
+        <p class="muted">{{ customers|length }} client(s)</p>
+        <table>
+            <thead>
+                <tr>
+                    <th>Nom</th>
+                    <th>Téléphone</th>
+                    <th>Email</th>
+                    <th>Créé le</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for customer in customers %}
+                    <tr>
+                        <td>{{ customer.name }}</td>
+                        <td>{{ customer.phone|default('—') }}</td>
+                        <td>{{ customer.email|default('—') }}</td>
+                        <td>{{ customer.created_at|slice(0, 10) }}</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    {% endif %}
+</div>
+{% endblock %}
