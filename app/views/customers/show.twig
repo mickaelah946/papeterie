@@ -1,0 +1,28 @@
+{% extends 'layout.twig' %}
+
+{% block title %}{{ customer.name }} — Papeterie{% endblock %}
+
+{% block head %}
+<style nonce="{{ csp_nonce }}">
+    dl { margin: 1rem 0 0; }
+    dt { color: var(--muted); font-size: 0.9rem; margin-top: 0.75rem; }
+    dd { margin: 0.1rem 0 0; }
+</style>
+{% endblock %}
+
+{% block body %}
+<div class="card">
+    <p class="muted"><a href="{{ base_url }}customers">← Tous les clients</a></p>
+    <h1>{{ customer.name }}</h1>
+    <dl>
+        <dt>Téléphone</dt>
+        <dd>{{ customer.phone|default('—') }}</dd>
+        <dt>Email</dt>
+        <dd>{{ customer.email|default('—') }}</dd>
+        <dt>Adresse</dt>
+        <dd>{{ customer.address|default('—') }}</dd>
+        <dt>Créé le</dt>
+        <dd>{{ customer.created_at|slice(0, 10) }}</dd>
+    </dl>
+</div>
+{% endblock %}
