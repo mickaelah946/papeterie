@@ -34,15 +34,15 @@ class CustomerControllerTest extends TestCase
 
     protected function setUp(): void
     {
-        // render / request / response / redirect sont des méthodes « magiques » d'Engine.
+        // render / request / response / redirect / notFound sont des méthodes « magiques » d'Engine.
         $this->app = $this->getMockBuilder(Engine::class)
             ->disableOriginalConstructor()
-            ->addMethods(['render', 'request', 'response', 'redirect', 'halt'])
+            ->addMethods(['render', 'request', 'response', 'redirect', 'notFound'])
             ->getMock();
 
         $this->db = $this->getMockBuilder(SimplePdo::class)
             ->disableOriginalConstructor()
-            ->onlyMethods(['insert', 'fetchAll', 'fetchField'])
+            ->onlyMethods(['insert', 'update', 'fetchAll', 'fetchField'])
             ->getMock();
 
         $this->session = new ArraySession();
@@ -215,7 +215,7 @@ class CustomerControllerTest extends TestCase
         $this->db->method('fetchAll')->willReturn([]);
 
         $this->app->expects($this->never())->method('render');
-        $this->app->expects($this->once())->method('halt')->with(404);
+        $this->app->expects($this->once())->method('notFound');
 
         $this->controller()->show('9999');
     }
@@ -228,6 +228,7 @@ class CustomerControllerTest extends TestCase
                 'values' => ['name' => '', 'phone' => null, 'email' => null, 'address' => null],
                 'errors' => [],
                 'csrf_token' => $this->csrf->token(),
+                'customer_id' => null,
             ]);
 
         $this->controller()->create();
@@ -325,5 +326,260 @@ class CustomerControllerTest extends TestCase
         $this->controller()->store();
 
         $this->assertSame(403, $this->response->status());
+    }
+
+    // ------------------------------------------------------------------
+    // Modification
+    // ------------------------------------------------------------------
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function existingCustomer(): array
+    {
+        return [
+            'id' => 4,
+            'name' => 'Association Fihavanana',
+            'phone' => '034 00 000 04',
+            'email' => null,
+            'address' => 'Isotry',
+            'created_at' => '2026-12-02T11:00:00Z',
+        ];
+    }
+
+    public function testEditRendersFormFilledWithCurrentValues(): void
+    {
+        $this->db->method('fetchAll')->willReturn([$this->existingCustomer()]);
+
+        $this->app->expects($this->once())
+            ->method('render')
+            ->with('customers/form', [
+                'values' => [
+                    'name' => 'Association Fihavanana',
+                    'phone' => '034 00 000 04',
+                    'email' => null,
+                    'address' => 'Isotry',
+                ],
+                'errors' => [],
+                'csrf_token' => $this->csrf->token(),
+                'customer_id' => 4,
+            ]);
+
+        $this->controller()->edit('4');
+
+        $this->assertSame(200, $this->response->status());
+    }
+
+    public function testEditUnknownCustomerIsNotFound(): void
+    {
+        $this->db->method('fetchAll')->willReturn([]);
+
+        $this->app->expects($this->never())->method('render');
+        $this->app->expects($this->once())->method('notFound');
+
+        $this->controller()->edit('9999');
+    }
+
+    public function testUpdateSavesValidDataThenRedirectsToTheCustomer(): void
+    {
+        $this->db->method('fetchAll')->willReturn([$this->existingCustomer()]);
+        $this->post([
+            'csrf_token' => $this->csrf->token(),
+            'name' => ' Association Fihavanana 2 ',
+            'phone' => '',
+            'email' => 'fihavanana@asso.test',
+            'address' => 'Isotry',
+        ]);
+
+        $this->db->expects($this->once())
+            ->method('update')
+            ->with(
+                'customers',
+                [
+                    'name' => 'Association Fihavanana 2',
+                    'phone' => null,
+                    'email' => 'fihavanana@asso.test',
+                    'address' => 'Isotry',
+                ],
+                'id = ? AND deleted_at IS NULL',
+                [4]
+            )
+            ->willReturn(1);
+        $this->db->expects($this->never())->method('insert');
+        $this->app->expects($this->never())->method('render');
+        $this->app->expects($this->once())->method('redirect')->with('/customers/4');
+
+        $this->controller()->update('4');
+
+        $this->assertSame(
+            'Le client « Association Fihavanana 2 » a été modifié.',
+            $this->session->get('flash_success')
+        );
+    }
+
+    public function testUpdateWithInvalidDataShowsFormAgainAndChangesNothing(): void
+    {
+        $this->db->method('fetchAll')->willReturn([$this->existingCustomer()]);
+        $this->post([
+            'csrf_token' => $this->csrf->token(),
+            'name' => '',
+            'email' => 'pas-un-email',
+        ]);
+
+        $this->db->expects($this->never())->method('update');
+        $this->app->expects($this->never())->method('redirect');
+        $this->app->expects($this->once())
+            ->method('render')
+            ->with(
+                'customers/form',
+                $this->callback(static function (array $data): bool {
+                    return array_keys($data['errors']) === ['name', 'email'] && $data['customer_id'] === 4;
+                })
+            );
+
+        $this->controller()->update('4');
+
+        $this->assertSame(422, $this->response->status());
+        $this->assertNull($this->session->get('flash_success'));
+    }
+
+    /**
+     * @dataProvider badCsrfProvider
+     *
+     * @param array<string, mixed> $data
+     */
+    public function testUpdateWithBadCsrfTokenIsRefused(array $data): void
+    {
+        $this->db->method('fetchAll')->willReturn([$this->existingCustomer()]);
+        $this->csrf->token();
+        $this->post($data);
+
+        $this->db->expects($this->never())->method('update');
+        $this->app->expects($this->never())->method('redirect');
+        $this->app->expects($this->once())
+            ->method('render')
+            ->with(
+                'customers/form',
+                $this->callback(static function (array $form): bool {
+                    return isset($form['errors']['form']) && $form['customer_id'] === 4;
+                })
+            );
+
+        $this->controller()->update('4');
+
+        $this->assertSame(403, $this->response->status());
+    }
+
+    public function testUpdateUnknownCustomerIsNotFoundAndChangesNothing(): void
+    {
+        $this->db->method('fetchAll')->willReturn([]);
+        $this->post(['csrf_token' => $this->csrf->token(), 'name' => 'X']);
+
+        $this->db->expects($this->never())->method('update');
+        $this->app->expects($this->never())->method('redirect');
+        $this->app->expects($this->once())->method('notFound');
+
+        $this->controller()->update('9999');
+    }
+
+    // ------------------------------------------------------------------
+    // Suppression
+    // ------------------------------------------------------------------
+
+    public function testConfirmDeleteAsksConfirmationAndDeletesNothing(): void
+    {
+        $customer = $this->existingCustomer();
+        $this->db->method('fetchAll')->willReturn([$customer]);
+
+        $this->db->expects($this->never())->method('update');
+        $this->app->expects($this->once())
+            ->method('render')
+            ->with('customers/delete', [
+                'customer' => $customer,
+                'csrf_token' => $this->csrf->token(),
+                'error' => null,
+            ]);
+
+        $this->controller()->confirmDelete('4');
+    }
+
+    public function testConfirmDeleteUnknownCustomerIsNotFound(): void
+    {
+        $this->db->method('fetchAll')->willReturn([]);
+
+        $this->app->expects($this->never())->method('render');
+        $this->app->expects($this->once())->method('notFound');
+
+        $this->controller()->confirmDelete('9999');
+    }
+
+    public function testDeleteIsLogicalAndRedirectsToTheList(): void
+    {
+        $this->db->method('fetchAll')->willReturn([$this->existingCustomer()]);
+        $this->post(['csrf_token' => $this->csrf->token()]);
+
+        // Suppression logique : un UPDATE de deleted_at (date ISO 8601), jamais un DELETE.
+        $this->db->expects($this->once())
+            ->method('update')
+            ->with(
+                'customers',
+                $this->callback(static function (array $data): bool {
+                    return array_keys($data) === ['deleted_at']
+                        && preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/', (string) $data['deleted_at']) === 1;
+                }),
+                'id = ? AND deleted_at IS NULL',
+                [4]
+            )
+            ->willReturn(1);
+        $this->app->expects($this->never())->method('render');
+        $this->app->expects($this->once())->method('redirect')->with('/customers');
+
+        $this->controller()->delete('4');
+
+        $this->assertSame(
+            'Le client « Association Fihavanana » a été supprimé.',
+            $this->session->get('flash_success')
+        );
+    }
+
+    /**
+     * @dataProvider badCsrfProvider
+     *
+     * @param array<string, mixed> $data
+     */
+    public function testDeleteWithBadCsrfTokenIsRefused(array $data): void
+    {
+        $customer = $this->existingCustomer();
+        $this->db->method('fetchAll')->willReturn([$customer]);
+        $this->csrf->token();
+        $this->post($data);
+
+        $this->db->expects($this->never())->method('update');
+        $this->app->expects($this->never())->method('redirect');
+        $this->app->expects($this->once())
+            ->method('render')
+            ->with(
+                'customers/delete',
+                $this->callback(static function (array $page): bool {
+                    return is_string($page['error']);
+                })
+            );
+
+        $this->controller()->delete('4');
+
+        $this->assertSame(403, $this->response->status());
+        $this->assertNull($this->session->get('flash_success'));
+    }
+
+    public function testDeleteUnknownOrAlreadyDeletedCustomerIsNotFound(): void
+    {
+        $this->db->method('fetchAll')->willReturn([]);
+        $this->post(['csrf_token' => $this->csrf->token()]);
+
+        $this->db->expects($this->never())->method('update');
+        $this->app->expects($this->never())->method('redirect');
+        $this->app->expects($this->once())->method('notFound');
+
+        $this->controller()->delete('9999');
     }
 }
