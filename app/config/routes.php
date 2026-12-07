@@ -21,6 +21,8 @@ $router->group('', function (Router $router) use ($config) {
     // Posts demo requires SimplePdo (PostController). Skip when DB is disabled.
     if (DatabaseFactory::isEnabled($config)) {
         $router->get('/customers', [CustomerController::class, 'index']);
+        $router->get('/customers/new', [CustomerController::class, 'create']);
+        $router->post('/customers', [CustomerController::class, 'store']);
         $router->get('/customers/@id:[0-9]+', [CustomerController::class, 'show']);
 
         $router->get('/posts', [PostController::class, 'index']);

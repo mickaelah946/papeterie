@@ -47,6 +47,39 @@
         ul.posts { list-style: none; padding: 0; margin: 0; }
         ul.posts li { padding: 0.75rem 0; border-bottom: 1px solid var(--border); }
         ul.posts li:last-child { border-bottom: none; }
+        .page-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+        .page-head h1 { margin-bottom: 0; }
+        .btn {
+            display: inline-block;
+            background: var(--accent);
+            color: #fff;
+            border: 0;
+            border-radius: 6px;
+            padding: 0.55rem 1rem;
+            font: inherit;
+            cursor: pointer;
+        }
+        .btn:hover { filter: brightness(1.1); text-decoration: none; }
+        .btn-secondary { background: transparent; border: 1px solid var(--border); color: var(--text); }
+        .alert { border-radius: 6px; padding: 0.7rem 1rem; margin: 1rem 0; border: 1px solid; }
+        .alert-success { background: #12301f; border-color: #1f7a45; color: #b9f0cf; }
+        .alert-error { background: #3a1820; border-color: #b4414f; color: #ffc9d0; }
+        .field { margin-bottom: 1rem; }
+        .field label { display: block; margin-bottom: 0.3rem; font-weight: 600; }
+        .field input {
+            width: 100%;
+            padding: 0.55rem 0.7rem;
+            background: var(--bg);
+            color: var(--text);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            font: inherit;
+        }
+        .field input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+        .field.has-error input { border-color: #e5606f; }
+        .field .error { color: #ff8b98; margin: 0.3rem 0 0; font-size: 0.9rem; }
+        .required { color: #ff8b98; }
+        .actions { display: flex; gap: 0.75rem; margin-top: 1.5rem; }
         code {
             background: #0b1018;
             padding: 0.15rem 0.4rem;
