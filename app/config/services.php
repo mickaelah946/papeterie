@@ -92,6 +92,12 @@ $app->map('render', function (string $template, array $data = []) use ($app, $tw
     $app->response()->write($twig->render($template, $data));
 });
 
+// Page 404 personnalisée : adresse inconnue ou client introuvable.
+// Le message reste le même dans les deux cas (il ne dit pas si la ressource a existé).
+$app->map('notFound', function () use ($app, $twig) {
+    $app->halt(404, $twig->render('errors/404.twig'));
+});
+
 // ---------------------------------------------------------------------------
 // Session (flightphp/session)
 // ---------------------------------------------------------------------------

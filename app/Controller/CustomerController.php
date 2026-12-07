@@ -96,9 +96,9 @@ class CustomerController
             [(int) $id]
         );
 
-        // Aucune ligne : l'identifiant n'existe pas. Page 404 améliorée au prochain morceau.
+        // Aucune ligne : l'identifiant n'existe pas. On affiche la page 404 (voir services.php).
         if (count($rows) === 0) {
-            $this->app->halt(404, 'Client introuvable');
+            $this->app->notFound();
             return;
         }
 
