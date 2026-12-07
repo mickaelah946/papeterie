@@ -4,15 +4,13 @@ declare(strict_types=1);
 
 namespace App\Middleware;
 
+use App\Utils\Auth;
 use flight\Engine;
-use flight\Session;
 
 /**
  * Gardien d'accès : tout est refusé par défaut, sauf pour les rôles autorisés.
  *
- * Il lit deux valeurs dans la session, écrites par la connexion :
- *  - user_id : l'identifiant de l'utilisateur connecté ;
- *  - role    : « utilisateur », « gestionnaire » ou « administrateur ».
+ * Il demande à la classe Auth qui est connecté (l'utilisateur est gardé dans la session).
  *
  * Résultat :
  *  - pas connecté            -> redirection vers /login (code 302) ;
@@ -23,26 +21,23 @@ use flight\Session;
  */
 abstract class RoleGuard
 {
-    public const SESSION_USER_ID = 'user_id';
-    public const SESSION_ROLE = 'role';
-
-    public const ROLE_USER = 'utilisateur';
-    public const ROLE_MANAGER = 'gestionnaire';
-    public const ROLE_ADMIN = 'administrateur';
+    public const ROLE_USER = Auth::ROLE_USER;
+    public const ROLE_MANAGER = Auth::ROLE_MANAGER;
+    public const ROLE_ADMIN = Auth::ROLE_ADMIN;
 
     /** @var Engine<object> */
     private $app;
 
-    /** @var Session */
-    private $session;
+    /** @var Auth */
+    private $auth;
 
     /**
      * @param Engine<object> $app
      */
-    public function __construct(Engine $app, Session $session)
+    public function __construct(Engine $app, Auth $auth)
     {
         $this->app = $app;
-        $this->session = $session;
+        $this->auth = $auth;
     }
 
     /**
@@ -57,11 +52,10 @@ abstract class RoleGuard
      */
     public function before(array $params): void
     {
-        $userId = $this->session->get(self::SESSION_USER_ID);
-        $role = $this->session->get(self::SESSION_ROLE);
+        // Auth::user() renvoie null si personne n'est connecté, ou si la session contient un rôle inconnu.
+        $user = $this->auth->user();
 
-        // Pas connecté (ou session incomplète) : on envoie vers la connexion.
-        if ($userId === null || !is_string($role)) {
+        if ($user === null) {
             $this->app->response()->header('Location', '/login');
             $this->app->halt(302);
 
@@ -69,7 +63,7 @@ abstract class RoleGuard
         }
 
         // Connecté, mais ce rôle n'a pas le droit d'ouvrir cette page.
-        if (!in_array($role, $this->allowedRoles(), true)) {
+        if (!in_array($user['role'], $this->allowedRoles(), true)) {
             $this->app->forbidden();
         }
     }

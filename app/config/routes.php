@@ -12,6 +12,8 @@ use App\Controller\AuthController;
 use App\Controller\CustomerController;
 use App\Controller\HomeController;
 use App\Controller\PostController;
+use App\Middleware\LoggedInMiddleware;
+use App\Middleware\ManagerMiddleware;
 use App\Middleware\SecurityHeadersMiddleware;
 use App\Utils\DatabaseFactory;
 use flight\net\Router;
@@ -28,14 +30,21 @@ $router->group('', function (Router $router) use ($config) {
         $router->post('/login', [AuthController::class, 'login']);
         $router->post('/logout', [AuthController::class, 'logout']);
 
-        $router->get('/customers', [CustomerController::class, 'index']);
-        $router->get('/customers/new', [CustomerController::class, 'create']);
-        $router->post('/customers', [CustomerController::class, 'store']);
-        $router->get('/customers/@id:[0-9]+', [CustomerController::class, 'show']);
-        $router->get('/customers/@id:[0-9]+/edit', [CustomerController::class, 'edit']);
-        $router->post('/customers/@id:[0-9]+', [CustomerController::class, 'update']);
-        $router->get('/customers/@id:[0-9]+/delete', [CustomerController::class, 'confirmDelete']);
-        $router->post('/customers/@id:[0-9]+/delete', [CustomerController::class, 'delete']);
+        // Voir les clients : utilisateur, gestionnaire et administrateur (il faut être connecté).
+        $router->group('', function (Router $router) {
+            $router->get('/customers', [CustomerController::class, 'index']);
+            $router->get('/customers/@id:[0-9]+', [CustomerController::class, 'show']);
+        }, [LoggedInMiddleware::class]);
+
+        // Créer, modifier, supprimer un client : gestionnaire et administrateur seulement.
+        $router->group('', function (Router $router) {
+            $router->get('/customers/new', [CustomerController::class, 'create']);
+            $router->post('/customers', [CustomerController::class, 'store']);
+            $router->get('/customers/@id:[0-9]+/edit', [CustomerController::class, 'edit']);
+            $router->post('/customers/@id:[0-9]+', [CustomerController::class, 'update']);
+            $router->get('/customers/@id:[0-9]+/delete', [CustomerController::class, 'confirmDelete']);
+            $router->post('/customers/@id:[0-9]+/delete', [CustomerController::class, 'delete']);
+        }, [ManagerMiddleware::class]);
 
         $router->get('/posts', [PostController::class, 'index']);
         $router->get('/posts/@id:[0-9]+', [PostController::class, 'show']);
