@@ -1,0 +1,24 @@
+{% extends 'layout.twig' %}
+
+{% block title %}Supprimer {{ customer.name }} — Papeterie{% endblock %}
+
+{% block body %}
+<div class="card">
+    <h1>Supprimer ce client ?</h1>
+
+    {% if error %}
+        <div class="alert alert-error" role="alert">{{ error }}</div>
+    {% endif %}
+
+    <p>Vous allez supprimer le client <strong>{{ customer.name }}</strong>.</p>
+    <p class="muted">Il n'apparaîtra plus dans la liste. Ses commandes passées sont conservées.</p>
+
+    <form method="post" action="{{ base_url }}customers/{{ customer.id }}/delete">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div class="actions">
+            <button type="submit" class="btn btn-danger">Oui, supprimer</button>
+            <a href="{{ base_url }}customers/{{ customer.id }}" class="btn btn-secondary">Annuler</a>
+        </div>
+    </form>
+</div>
+{% endblock %}
