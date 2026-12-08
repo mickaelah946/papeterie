@@ -37,6 +37,7 @@ $router->group('', function (Router $router) use ($config) {
 
         // Catalogue des produits : public (visiteurs compris).
         $router->get('/products', [ProductController::class, 'index']);
+        $router->get('/products/@id:[0-9]+', [ProductController::class, 'show']);
 
         // Voir les clients, voir et créer des commandes : utilisateur, gestionnaire et administrateur (il faut être connecté).
         // Un utilisateur ne voit que les commandes qu'il a saisies (vérifié dans OrderController).

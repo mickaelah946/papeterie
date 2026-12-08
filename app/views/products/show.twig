@@ -1,0 +1,28 @@
+{% extends 'layout.twig' %}
+
+{% block title %}{{ product.name }} — Papeterie{% endblock %}
+
+{% block body %}
+<p class="back-link"><a href="{{ base_url }}products">← Tous les produits</a></p>
+
+<div class="page-head">
+    <div>
+        <h1>{{ product.name }}</h1>
+        <p class="page-sub"><span class="badge badge--tag">{{ product.category }}</span></p>
+    </div>
+</div>
+
+<section class="card">
+    <h2>Informations</h2>
+    <dl class="details">
+        <dt>Catégorie</dt>
+        <dd><a href="{{ base_url }}products?category={{ product.category_id }}">{{ product.category }}</a></dd>
+        <dt>Prix</dt>
+        <dd class="price">{{ product.price|ar }} <span>Ar</span></dd>
+        <dt>Stock</dt>
+        <dd>{% if product.stock > 0 %}{{ product.stock }} en stock{% else %}Rupture de stock{% endif %}</dd>
+        <dt>Ajouté au catalogue le</dt>
+        <dd>{{ product.created_at|date_fr }}</dd>
+    </dl>
+</section>
+{% endblock %}
