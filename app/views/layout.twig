@@ -21,6 +21,7 @@
                 {% if role != 'visiteur' %}
                     <a href="{{ base_url }}customers"{% if path starts with '/customers' %} class="is-active" aria-current="page"{% endif %}>Clients</a>
                     <a href="{{ base_url }}orders"{% if path starts with '/orders' %} class="is-active" aria-current="page"{% endif %}>{{ role == 'utilisateur' ? 'Mes commandes' : 'Commandes' }}</a>
+                    <a href="{{ base_url }}profile"{% if path starts with '/profile' %} class="is-active" aria-current="page"{% endif %}>Mon profil</a>
                 {% endif %}
                 {% if role == 'gestionnaire' or role == 'administrateur' %}
                     <a href="{{ base_url }}dashboard"{% if path starts with '/dashboard' %} class="is-active" aria-current="page"{% endif %}>Tableau de bord</a>

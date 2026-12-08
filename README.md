@@ -134,6 +134,7 @@ Le menu en haut de chaque page s'adapte au profil et indique le profil courant. 
 | Catalogue des produits (filtre par catégorie) et fiche d'un produit | `/products`, `/products/N` | ✔ | ✔ | ✔ | ✔ |
 | Produits : créer, modifier | `/products/new`, `/products/N/edit` | | | ✔ | ✔ |
 | Inscription, connexion | `/register`, `/login` | ✔ | | | |
+| Mon profil : nom, e-mail, mot de passe (jamais le rôle) | `/profile` | | ✔ | ✔ | ✔ |
 | Clients : liste (recherche, tri, pagination) et fiche | `/customers`, `/customers/N` | | ✔ | ✔ | ✔ |
 | Clients : créer, modifier, supprimer | `/customers/new`, `/customers/N/edit` | | | ✔ | ✔ |
 | Commandes : voir | `/orders`, `/orders/N` | | les siennes | toutes | toutes |

@@ -16,6 +16,7 @@ use App\Controller\HomeController;
 use App\Controller\OrderController;
 use App\Controller\PostController;
 use App\Controller\ProductController;
+use App\Controller\ProfileController;
 use App\Middleware\AdminMiddleware;
 use App\Middleware\LoggedInMiddleware;
 use App\Middleware\ManagerMiddleware;
@@ -39,7 +40,7 @@ $router->group('', function (Router $router) use ($config) {
         $router->get('/products', [ProductController::class, 'index']);
         $router->get('/products/@id:[0-9]+', [ProductController::class, 'show']);
 
-        // Voir les clients, voir, créer et modifier des commandes : utilisateur, gestionnaire et administrateur (il faut être connecté).
+        // Voir les clients, voir, créer et modifier des commandes, et gérer son profil : utilisateur, gestionnaire et administrateur (il faut être connecté).
         // Un utilisateur ne voit et ne modifie que les commandes qu'il a saisies ; seule une commande « en cours » se modifie
         // (vérifié dans OrderController).
         $router->group('', function (Router $router) {
@@ -52,6 +53,10 @@ $router->group('', function (Router $router) use ($config) {
             $router->get('/orders/@id:[0-9]+', [OrderController::class, 'show']);
             $router->get('/orders/@id:[0-9]+/edit', [OrderController::class, 'edit']);
             $router->post('/orders/@id:[0-9]+', [OrderController::class, 'update']);
+
+            $router->get('/profile', [ProfileController::class, 'show']);
+            $router->post('/profile', [ProfileController::class, 'update']);
+            $router->post('/profile/password', [ProfileController::class, 'changePassword']);
         }, [LoggedInMiddleware::class]);
 
         // Gérer les comptes et les rôles : administrateur seulement.
