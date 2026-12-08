@@ -42,6 +42,11 @@ class DashboardController
         $query = $this->app->request()->query->getData();
         [$from, $to, $error] = $this->period($query, $today);
 
+        // Période invalide : les chiffres montrent la période par défaut, mais les champs du formulaire
+        // gardent ce qui a été saisi, pour qu'on voie quoi corriger (le message d'erreur s'affiche juste dessous).
+        $inputFrom = $error !== null ? $this->rawDate($query['from'] ?? null) : $from;
+        $inputTo = $error !== null ? $this->rawDate($query['to'] ?? null) : $to;
+
         // Bornes de la période sur le texte ISO 8601 des dates (« 2026-12-07T09:15:00Z »).
         $start = $from . 'T00:00:00Z';
         $end = $to . 'T23:59:59Z';
@@ -81,6 +86,8 @@ class DashboardController
         $this->app->render('dashboard/index', [
             'from' => $from,
             'to' => $to,
+            'inputFrom' => $inputFrom,
+            'inputTo' => $inputTo,
             'today' => $today,
             'error' => $error,
             'revenue' => $revenue,
@@ -134,6 +141,16 @@ class DashboardController
         }
 
         return [$from->format('Y-m-d'), $to->format('Y-m-d'), null];
+    }
+
+    /**
+     * Valeur saisie telle quelle (texte seulement, limitée à 30 caractères), pour la remettre dans le champ.
+     *
+     * @param mixed $value
+     */
+    private function rawDate($value): string
+    {
+        return is_string($value) ? mb_substr(trim($value), 0, 30) : '';
     }
 
     private function parseDate(string $value): ?DateTimeImmutable

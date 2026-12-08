@@ -116,23 +116,25 @@ class OrderValidatorTest extends TestCase
     }
 
     /**
-     * @return array<string, array{array<string, mixed>}>
+     * Ligne invalide => champ en cause (le message s'affiche sous ce champ).
+     *
+     * @return array<string, array{array<string, mixed>, string}>
      */
     public function badLineProvider(): array
     {
         return [
-            'produit inconnu' => [['product_id' => '99', 'quantity' => '1']],
-            'produit supprime' => [['product_id' => '2', 'quantity' => '1']],
-            'produit texte' => [['product_id' => 'abc', 'quantity' => '1']],
-            'produit en tableau' => [['product_id' => ['3'], 'quantity' => '1']],
-            'quantite zero' => [['product_id' => '3', 'quantity' => '0']],
-            'quantite negative' => [['product_id' => '3', 'quantity' => '-2']],
-            'quantite decimale' => [['product_id' => '3', 'quantity' => '1.5']],
-            'quantite texte' => [['product_id' => '3', 'quantity' => 'beaucoup']],
-            'quantite vide' => [['product_id' => '3', 'quantity' => '']],
-            'quantite trop grande' => [['product_id' => '3', 'quantity' => '10000']],
-            'quantite enorme' => [['product_id' => '3', 'quantity' => '99999999999999999999']],
-            'quantite en tableau' => [['product_id' => '3', 'quantity' => ['1']]],
+            'produit inconnu' => [['product_id' => '99', 'quantity' => '1'], 'product'],
+            'produit supprime' => [['product_id' => '2', 'quantity' => '1'], 'product'],
+            'produit texte' => [['product_id' => 'abc', 'quantity' => '1'], 'product'],
+            'produit en tableau' => [['product_id' => ['3'], 'quantity' => '1'], 'product'],
+            'quantite zero' => [['product_id' => '3', 'quantity' => '0'], 'quantity'],
+            'quantite negative' => [['product_id' => '3', 'quantity' => '-2'], 'quantity'],
+            'quantite decimale' => [['product_id' => '3', 'quantity' => '1.5'], 'quantity'],
+            'quantite texte' => [['product_id' => '3', 'quantity' => 'beaucoup'], 'quantity'],
+            'quantite vide' => [['product_id' => '3', 'quantity' => ''], 'quantity'],
+            'quantite trop grande' => [['product_id' => '3', 'quantity' => '10000'], 'quantity'],
+            'quantite enorme' => [['product_id' => '3', 'quantity' => '99999999999999999999'], 'quantity'],
+            'quantite en tableau' => [['product_id' => '3', 'quantity' => ['1']], 'quantity'],
         ];
     }
 
@@ -141,15 +143,24 @@ class OrderValidatorTest extends TestCase
      *
      * @param array<string, mixed> $line
      */
-    public function testBadLineIsReportedOnItsNumber(array $line): void
+    public function testBadLineIsReportedOnItsNumberAndOnTheFieldAtFault(array $line, string $field): void
     {
         $result = $this->validate([
             'customer_id' => '2',
             'lines' => [['product_id' => '7', 'quantity' => '1'], $line],
         ]);
 
-        $this->assertSame(['line_2'], array_keys($result['errors']));
+        $this->assertSame(['line_2_' . $field], array_keys($result['errors']));
         $this->assertCount(1, $result['lines'], 'seule la ligne valide est gardée');
+    }
+
+    public function testLineMessagesNameTheExpectedValues(): void
+    {
+        $product = $this->validate(['customer_id' => '2', 'lines' => [['product_id' => '99', 'quantity' => '1']]]);
+        $quantity = $this->validate(['customer_id' => '2', 'lines' => [['product_id' => '3', 'quantity' => '0']]]);
+
+        $this->assertSame('Produit introuvable.', $product['errors']['line_1_product']);
+        $this->assertSame('Quantité : un nombre entier de 1 à 9999.', $quantity['errors']['line_1_quantity']);
     }
 
     public function testMergedQuantityCannotExceedTheLimit(): void
@@ -162,7 +173,8 @@ class OrderValidatorTest extends TestCase
             ],
         ]);
 
-        $this->assertArrayHasKey('line_2', $result['errors']);
+        $this->assertSame(['line_2_quantity'], array_keys($result['errors']));
+        $this->assertSame('Quantité totale de ce produit trop grande (9999 au plus).', $result['errors']['line_2_quantity']);
     }
 
     public function testNumberOfLinesIsLimited(): void

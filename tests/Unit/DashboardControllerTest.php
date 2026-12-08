@@ -96,6 +96,8 @@ class DashboardControllerTest extends TestCase
                 $this->callback(static function (array $data): bool {
                     return $data['from'] === '2026-12-01'
                         && $data['to'] === '2026-12-07'
+                        && $data['inputFrom'] === '2026-12-01'
+                        && $data['inputTo'] === '2026-12-07'
                         && $data['today'] === '2026-12-07'
                         && $data['error'] === null;
                 })
@@ -236,6 +238,44 @@ class DashboardControllerTest extends TestCase
                     return is_string($data['error']) && $data['from'] === '2026-12-01' && $data['to'] === '2026-12-07';
                 })
             );
+
+        $this->controller()->index();
+    }
+
+    /**
+     * La saisie invalide reste dans les champs du formulaire (texte seulement, 30 caractères au plus),
+     * alors que les chiffres affichent la période par défaut.
+     */
+    public function testInvalidPeriodKeepsWhatWasTypedInTheFormFields(): void
+    {
+        $this->get(['from' => '  2026-12-07 ', 'to' => '2026-12-01']);
+        $this->db->method('fetchAll')->willReturn([]);
+        $this->db->method('fetchField')->willReturn('0');
+
+        $this->app->expects($this->once())
+            ->method('render')
+            ->with('dashboard/index', $this->callback(static function (array $data): bool {
+                return $data['error'] === 'La date de début doit être avant la date de fin.'
+                    && $data['inputFrom'] === '2026-12-07'
+                    && $data['inputTo'] === '2026-12-01'
+                    && $data['from'] === '2026-12-01'
+                    && $data['to'] === '2026-12-07';
+            }));
+
+        $this->controller()->index();
+    }
+
+    public function testInvalidPeriodDoesNotEchoArraysOrVeryLongText(): void
+    {
+        $this->get(['from' => ['2026-12-01'], 'to' => str_repeat('x', 500)]);
+        $this->db->method('fetchAll')->willReturn([]);
+        $this->db->method('fetchField')->willReturn('0');
+
+        $this->app->expects($this->once())
+            ->method('render')
+            ->with('dashboard/index', $this->callback(static function (array $data): bool {
+                return $data['inputFrom'] === '' && $data['inputTo'] === str_repeat('x', 30);
+            }));
 
         $this->controller()->index();
     }

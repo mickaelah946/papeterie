@@ -31,21 +31,21 @@
             {% else %}
                 <div class="field field--max{{ errors.customer_id is defined ? ' has-error' : '' }}">
                     <label for="customer_id">Client <span class="required" aria-hidden="true">*</span></label>
-                    <select id="customer_id" name="customer_id" required>
+                    <select id="customer_id" name="customer_id" required{% if errors.customer_id is defined %} aria-invalid="true" aria-describedby="customer_id-error"{% endif %}>
                         <option value="">Choisir un client</option>
                         {% for customer in customers %}
                             <option value="{{ customer.id }}"{% if values.customer_id == customer.id %} selected{% endif %}>{{ customer.name }}</option>
                         {% endfor %}
                     </select>
-                    {% if errors.customer_id is defined %}<p class="error">{{ errors.customer_id }}</p>{% endif %}
+                    {% if errors.customer_id is defined %}<p class="error" id="customer_id-error">{{ errors.customer_id }}</p>{% endif %}
                 </div>
             {% endif %}
 
             <h2>Lignes de la commande</h2>
-            {% if errors.lines is defined %}<p class="error-text">{{ errors.lines }}</p>{% endif %}
+            {% if errors.lines is defined %}<p class="error-text" id="lines-error">{{ errors.lines }}</p>{% endif %}
 
             <div class="table-wrap table-box">
-                <table class="table order-table" id="order-lines" data-next-index="{{ values.lines|length }}">
+                <table class="table order-table" id="order-lines" data-next-index="{{ values.lines|length }}"{% if errors.lines is defined %} aria-describedby="lines-error"{% endif %}>
                     <thead>
                         <tr>
                             <th scope="col">Produit</th>
@@ -57,14 +57,14 @@
                     </thead>
                     <tbody>
                         {% for line in values.lines %}
-                            {% include 'orders/_line.twig' with {index: loop.index0, error: errors['line_' ~ loop.index] ?? null} %}
+                            {% include 'orders/_line.twig' with {index: loop.index0, error_product: errors['line_' ~ loop.index ~ '_product'] ?? null, error_quantity: errors['line_' ~ loop.index ~ '_quantity'] ?? null} %}
                         {% endfor %}
                     </tbody>
                 </table>
             </div>
 
             <template id="order-line-template">
-                {% include 'orders/_line.twig' with {index: '__INDEX__', line: {product_id: null, quantity: 1, price: null, total: null}, error: null} %}
+                {% include 'orders/_line.twig' with {index: '__INDEX__', line: {product_id: null, quantity: 1, price: null, total: null}, error_product: null, error_quantity: null} %}
             </template>
 
             <button type="button" id="add-line" class="btn btn--secondary mt-16">

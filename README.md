@@ -177,10 +177,10 @@ Le tri, la recherche et le filtre se choisissent dans l'adresse (`?clé=valeur`)
 | `app/views/` | Les pages HTML (Twig) |
 | `public/css/app.css`, `public/js/app.js`, `public/fonts/` | Feuille de style, comportements du navigateur (lignes de commande, bouton « Envoi en cours »), polices hébergées ici |
 | `database/` | `schema.sql`, `seed.sql`, `init.php` : création de la base |
-| `docs/` | Modèle de données, maquettes des écrans (`docs/maquettes/`), répartition du binôme, suivi d'avancement |
+| `docs/` | Modèle de données, règles de validation des formulaires, maquettes des écrans (`docs/maquettes/`), répartition du binôme, suivi d'avancement |
 | `tests/` | Tests PHPUnit |
 
-Le schéma de la base est expliqué dans [docs/modele-donnees.md](docs/modele-donnees.md).
+Le schéma de la base est expliqué dans [docs/modele-donnees.md](docs/modele-donnees.md). Les règles de validation de chaque formulaire (champs, limites, messages d'erreur) sont dans [docs/regles-validation.md](docs/regles-validation.md) ; un test automatique vérifie que ce document reste exact quand le code change.
 
 ## Tests et contrôle du code
 
