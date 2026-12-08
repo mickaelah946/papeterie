@@ -176,6 +176,8 @@ code { background: #EEF0F4; padding: 1px 6px; border-radius: 4px; font-size: 0.9
 .btn--block { display: flex; width: 100%; min-height: 46px; font-size: 1rem; }
 .btn svg { flex: none; }
 .btn-row { display: flex; flex-wrap: wrap; gap: 12px; }
+.page-head__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.static-value { margin: 0; font-weight: 600; }
 .link-danger { color: var(--danger); font-weight: 500; }
 .link-danger:hover { color: #8F1D17; }
 .link-button { background: none; border: 0; padding: 0; font: inherit; font-weight: 500; color: var(--danger); cursor: pointer; }
@@ -339,11 +341,11 @@ code { background: #EEF0F4; padding: 1px 6px; border-radius: 4px; font-size: 0.9
 /* ---------- Commande ---------- */
 .order-main { flex: 1 1 600px; }
 .order-side { flex: 1 1 320px; max-width: 420px; }
-.order-table { min-width: 620px; }
-.order-table td { padding: 10px 14px; }
-.order-table th { padding: 10px 14px; }
+.order-table { min-width: 540px; }
+.order-table td { padding: 10px; }
+.order-table th { padding: 10px; }
 .order-table select, .order-table input { min-height: 44px; padding: 0 10px; border: 1px solid var(--field-border); border-radius: 8px; background: var(--panel); font: 400 0.9375rem var(--font-body); color: var(--text); }
-.order-table select { width: 100%; min-width: 180px; }
+.order-table select { width: 100%; min-width: 150px; }
 .order-table input { width: 84px; }
 .order-table tr.has-error select, .order-table tr.has-error input { border: 2px solid var(--danger); }
 .order-table .line-error { display: block; margin-top: 4px; color: var(--err-text); font-size: 0.8125rem; }
@@ -393,6 +395,11 @@ code { background: #EEF0F4; padding: 1px 6px; border-radius: 4px; font-size: 0.9
 /* ---------- Colonnes, fiches, formulaires de commande ---------- */
 .cols__side { flex: 1 1 340px; margin: 0; }
 .cols__main { flex: 1.7 1 480px; margin: 0; }
+/* Tableau placé dans une colonne étroite (fiche commande, fiche client) : il se resserre au lieu de rogner sa dernière colonne. */
+.cols__main .table { min-width: 0; }
+.cols__main .table th, .cols__main .table td { padding-left: 12px; padding-right: 12px; }
+.cols__main .table th:first-child, .cols__main .table td:first-child { padding-left: 24px; }
+.cols__main .table th:last-child, .cols__main .table td:last-child { padding-right: 24px; }
 .card__empty { margin: 0; padding: 0 24px 24px; }
 .link-strong { font-weight: 600; }
 .nowrap { white-space: nowrap; }

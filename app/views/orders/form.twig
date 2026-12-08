@@ -1,10 +1,14 @@
 {% extends 'layout.twig' %}
 
-{% block title %}Nouvelle commande — Papeterie{% endblock %}
+{% block title %}{{ order ? 'Modifier la commande #' ~ order.id : 'Nouvelle commande' }} — Papeterie{% endblock %}
 
 {% block body %}
+{% if order %}
+    <p class="back-link"><a href="{{ base_url }}orders/{{ order.id }}">← Commande #{{ order.id }}</a></p>
+{% endif %}
+
 <div class="page-head">
-    <h1>Nouvelle commande</h1>
+    <h1>{{ order ? 'Modifier la commande #' ~ order.id : 'Nouvelle commande' }}</h1>
 </div>
 
 {% if errors.form is defined %}
@@ -13,21 +17,29 @@
     <div class="alert alert--error" role="alert">La commande contient des erreurs. Corrigez les éléments signalés.</div>
 {% endif %}
 
-<form method="post" action="{{ base_url }}orders">
+<form method="post" action="{{ base_url }}orders{{ order ? '/' ~ order.id : '' }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 
     <div class="cols">
         <section class="card order-main">
-            <div class="field field--max{{ errors.customer_id is defined ? ' has-error' : '' }}">
-                <label for="customer_id">Client <span class="required" aria-hidden="true">*</span></label>
-                <select id="customer_id" name="customer_id" required>
-                    <option value="">Choisir un client</option>
-                    {% for customer in customers %}
-                        <option value="{{ customer.id }}"{% if values.customer_id == customer.id %} selected{% endif %}>{{ customer.name }}</option>
-                    {% endfor %}
-                </select>
-                {% if errors.customer_id is defined %}<p class="error">{{ errors.customer_id }}</p>{% endif %}
-            </div>
+            {% if order %}
+                <div class="field field--max">
+                    <span class="label">Client</span>
+                    <p class="static-value">{{ order.customer_name }}</p>
+                    <p class="hint">Le client d'une commande ne se change pas. Pour un autre client, créez une nouvelle commande.</p>
+                </div>
+            {% else %}
+                <div class="field field--max{{ errors.customer_id is defined ? ' has-error' : '' }}">
+                    <label for="customer_id">Client <span class="required" aria-hidden="true">*</span></label>
+                    <select id="customer_id" name="customer_id" required>
+                        <option value="">Choisir un client</option>
+                        {% for customer in customers %}
+                            <option value="{{ customer.id }}"{% if values.customer_id == customer.id %} selected{% endif %}>{{ customer.name }}</option>
+                        {% endfor %}
+                    </select>
+                    {% if errors.customer_id is defined %}<p class="error">{{ errors.customer_id }}</p>{% endif %}
+                </div>
+            {% endif %}
 
             <h2>Lignes de la commande</h2>
             {% if errors.lines is defined %}<p class="error-text">{{ errors.lines }}</p>{% endif %}
@@ -68,14 +80,24 @@
                 <div><dt>Client</dt><dd id="sum-customer">{{ summary.customer_name|default('—') }}</dd></div>
                 <div><dt>Lignes</dt><dd id="sum-lines">{{ summary.lines }}</dd></div>
                 <div><dt>Articles</dt><dd id="sum-items">{{ summary.items }}</dd></div>
-                <div><dt>Statut à la création</dt><dd>En cours</dd></div>
+                {% if order %}
+                    <div><dt>Statut</dt><dd>En cours</dd></div>
+                    <div><dt>Total enregistré</dt><dd>{{ order.total|ar }} Ar</dd></div>
+                {% else %}
+                    <div><dt>Statut à la création</dt><dd>En cours</dd></div>
+                {% endif %}
             </dl>
             <div class="total-box">
-                <span>Total</span>
+                <span>{{ order ? 'Nouveau total' : 'Total' }}</span>
                 <strong><span id="sum-total">{{ summary.total|ar }}</span> <span class="unit">Ar</span></strong>
             </div>
-            <button type="submit" class="btn btn--block">Créer la commande</button>
-            <p class="legend-note">Les prix sont enregistrés tels qu'ils sont aujourd'hui : un changement de prix plus tard ne modifie pas cette commande.</p>
+            <button type="submit" class="btn btn--block">{{ order ? 'Enregistrer les modifications' : 'Créer la commande' }}</button>
+            {% if order %}
+                <a href="{{ base_url }}orders/{{ order.id }}" class="btn btn--secondary btn--block mt-16">Annuler</a>
+                <p class="legend-note">Un produit déjà dans la commande garde son prix d'origine. Un produit ajouté prend son prix d'aujourd'hui.</p>
+            {% else %}
+                <p class="legend-note">Les prix sont enregistrés tels qu'ils sont aujourd'hui : un changement de prix plus tard ne modifie pas cette commande.</p>
+            {% endif %}
         </aside>
     </div>
 </form>

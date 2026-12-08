@@ -8,6 +8,7 @@ use App\Controller\OrderController;
 use App\Utils\Auth;
 use App\Utils\CsrfGuard;
 use App\Utils\Flash;
+use App\Utils\Format;
 use flight\database\SimplePdo;
 use flight\Engine;
 use flight\net\Request;
@@ -45,7 +46,7 @@ class OrderControllerTest extends TestCase
             ->getMock();
         $this->db = $this->getMockBuilder(SimplePdo::class)
             ->disableOriginalConstructor()
-            ->onlyMethods(['fetchAll', 'fetchField', 'insert', 'transaction'])
+            ->onlyMethods(['fetchAll', 'fetchField', 'insert', 'update', 'delete', 'transaction'])
             ->getMock();
 
         $this->session = new ArraySession();
@@ -162,10 +163,10 @@ class OrderControllerTest extends TestCase
     /**
      * @return array<string, mixed>
      */
-    private function orderRow(int $userId = 3): array
+    private function orderRow(int $userId = 3, string $status = 'livree'): array
     {
         return [
-            'id' => 2, 'status' => 'livree', 'created_at' => '2026-12-03T14:00:00Z', 'customer_id' => 2, 'user_id' => $userId,
+            'id' => 2, 'status' => $status, 'created_at' => '2026-12-03T14:00:00Z', 'customer_id' => 2, 'user_id' => $userId,
             'customer_name' => 'Cabinet Rakoto', 'customer_deleted' => '0', 'user_name' => 'Employe Test',
         ];
     }
@@ -183,11 +184,25 @@ class OrderControllerTest extends TestCase
             ->method('render')
             ->with('orders/show', [
                 'order' => [
-                    'id' => 2, 'status' => 'livree', 'created_at' => '2026-12-03T14:00:00Z', 'customer_id' => 2,
+                    'id' => 2, 'status' => 'livree', 'editable' => false, 'created_at' => '2026-12-03T14:00:00Z', 'customer_id' => 2,
                     'customer_name' => 'Cabinet Rakoto', 'customer_deleted' => false, 'user_name' => 'Employe Test', 'total' => 44000,
                 ],
                 'lines' => $lines,
             ]);
+
+        $this->controller()->show('2');
+    }
+
+    public function testShowOffersTheEditionOnlyWhileTheOrderIsInProgress(): void
+    {
+        $this->auth->login(3, 'Employe Test', 'utilisateur');
+        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->orderRow(3, 'en_cours')], []);
+
+        $this->app->expects($this->once())
+            ->method('render')
+            ->with('orders/show', $this->callback(static function (array $data): bool {
+                return $data['order']['editable'] === true;
+            }));
 
         $this->controller()->show('2');
     }
@@ -390,5 +405,344 @@ class OrderControllerTest extends TestCase
         $this->app->expects($this->once())->method('redirect')->with('/login');
 
         $this->controller()->store();
+    }
+
+    // ------------------------------------------------------------------
+    // Modification des lignes
+    // ------------------------------------------------------------------
+
+    /**
+     * Commande n°2 (client 2) : une ramette A4 commandée à 17 000 Ar (le catalogue la vend 18 000 aujourd'hui)
+     * et une agrafeuse, produit retiré du catalogue depuis.
+     *
+     * @param array<string, mixed> $order
+     */
+    private function stubEdit(array $order): void
+    {
+        $this->db->method('fetchAll')->willReturnCallback(static function (string $sql) use ($order): array {
+            if (strpos($sql, 'FROM order_lines') !== false) {
+                return [
+                    ['product_id' => 6, 'name' => 'Ramette papier A4', 'quantity' => 2, 'unit_price' => 17000],
+                    ['product_id' => 7, 'name' => 'Agrafeuse', 'quantity' => 1, 'unit_price' => 8000],
+                ];
+            }
+            if (strpos($sql, 'FROM products') !== false) {
+                return [
+                    ['id' => 1, 'name' => 'Cahier 96 pages', 'price' => 1500, 'category' => 'Cahiers'],
+                    ['id' => 3, 'name' => 'Stylo bleu', 'price' => 500, 'category' => 'Stylos et crayons'],
+                    ['id' => 6, 'name' => 'Ramette papier A4', 'price' => 18000, 'category' => 'Papier'],
+                ];
+            }
+            if (strpos($sql, 'FROM customers') !== false) {
+                throw new \LogicException('La modification ne charge pas la liste des clients.');
+            }
+
+            return [$order];
+        });
+    }
+
+    public function testEditShowsTheOrderLinesWithTheirOriginalPrices(): void
+    {
+        $this->auth->login(3, 'Employe Test', 'utilisateur');
+        $this->stubEdit($this->orderRow(3, 'en_cours'));
+
+        $this->app->expects($this->once())
+            ->method('render')
+            ->with(
+                'orders/form',
+                $this->callback(static function (array $data): bool {
+                    $groups = [];
+                    foreach ($data['groups'] as $group) {
+                        $groups[$group['name']] = $group['products'];
+                    }
+
+                    return $data['order'] === ['id' => 2, 'customer_name' => 'Cabinet Rakoto', 'total' => 42000]
+                        && $data['values']['customer_id'] === 2
+                        && $data['customers'] === []
+                        && $data['errors'] === []
+                        && count($data['values']['lines']) === 2
+                        && $data['values']['lines'][0] === ['product_id' => 6, 'quantity' => '2', 'price' => 17000, 'total' => 34000]
+                        && $data['values']['lines'][1] === ['product_id' => 7, 'quantity' => '1', 'price' => 8000, 'total' => 8000]
+                        && $data['summary'] === ['customer_name' => 'Cabinet Rakoto', 'lines' => 2, 'items' => 3, 'total' => 42000]
+                        // la ramette garde le prix de la commande, pas celui du catalogue
+                        && $groups['Papier'][0]['price'] === 17000
+                        // le produit retiré du catalogue reste proposé, avec le prix de la commande
+                        && $groups['Retirés du catalogue'] === [['id' => 7, 'name' => 'Agrafeuse (retiré du catalogue)', 'price' => 8000]]
+                        // les autres produits gardent le prix du jour
+                        && $groups['Stylos et crayons'][0]['price'] === 500;
+                })
+            );
+
+        $this->controller()->edit('2');
+
+        $this->assertSame(200, $this->response->status());
+    }
+
+    public function testEditIsRefusedWhenTheOrderIsNotInProgress(): void
+    {
+        $this->auth->login(2, 'Gestionnaire Test', 'gestionnaire');
+        $this->stubEdit($this->orderRow(3, 'livree'));
+
+        $this->app->expects($this->once())->method('render')->with('orders/locked', ['order' => ['id' => 2, 'status' => 'livree']]);
+
+        $this->controller()->edit('2');
+
+        $this->assertSame(403, $this->response->status());
+    }
+
+    public function testAManagerCanEditAnyOrderInProgress(): void
+    {
+        $this->auth->login(2, 'Gestionnaire Test', 'gestionnaire');
+        $this->stubEdit($this->orderRow(3, 'en_cours')); // saisie par le compte n°3
+
+        $this->app->expects($this->once())->method('render')->with('orders/form', $this->anything());
+        $this->app->expects($this->never())->method('notFound');
+
+        $this->controller()->edit('2');
+    }
+
+    public function testAUserCannotEditTheOrderOfSomeoneElse(): void
+    {
+        $this->auth->login(3, 'Employe Test', 'utilisateur');
+        $this->stubEdit($this->orderRow(2, 'en_cours')); // saisie par le compte n°2
+
+        $this->app->expects($this->never())->method('render');
+        $this->app->expects($this->once())->method('notFound');
+
+        $this->controller()->edit('2');
+    }
+
+    public function testEditOfAnUnknownOrderIsNotFound(): void
+    {
+        $this->auth->login(2, 'Gestionnaire Test', 'gestionnaire');
+        $this->db->method('fetchAll')->willReturn([]);
+
+        $this->app->expects($this->never())->method('render');
+        $this->app->expects($this->once())->method('notFound');
+
+        $this->controller()->edit('999');
+    }
+
+    public function testEditSendsAVisitorToTheLoginPage(): void
+    {
+        $this->db->expects($this->never())->method('fetchAll');
+        $this->app->expects($this->once())->method('redirect')->with('/login');
+
+        $this->controller()->edit('2');
+    }
+
+    /**
+     * Fait passer la transaction et note, dans l'ordre, ce qui est écrit en base.
+     *
+     * @return \ArrayObject<int, array{string, array<int, mixed>}>
+     */
+    private function recordWrites(int $updated = 1): \ArrayObject
+    {
+        /** @var \ArrayObject<int, array{string, array<int, mixed>}> $writes */
+        $writes = new \ArrayObject();
+        $this->db->method('transaction')->willReturnCallback(function (callable $callback) {
+            return $callback($this->db);
+        });
+        $this->db->method('update')->willReturnCallback(static function (string $table, array $data, string $where, array $params) use ($writes, $updated): int {
+            $writes[] = ['update', [$table, $data, $where, $params]];
+
+            return $updated;
+        });
+        $this->db->method('delete')->willReturnCallback(static function (string $table, string $where, array $params) use ($writes): int {
+            $writes[] = ['delete', [$table, $where, $params]];
+
+            return 3;
+        });
+        $this->db->method('insert')->willReturnCallback(static function (string $table, array $data) use ($writes): string {
+            $writes[] = ['insert', [$table, $data]];
+
+            return '0';
+        });
+
+        return $writes;
+    }
+
+    public function testUpdateReplacesTheLinesKeepingOriginalPricesAndIgnoringTheFormPrice(): void
+    {
+        $this->auth->login(3, 'Employe Test', 'utilisateur');
+        $this->stubEdit($this->orderRow(3, 'en_cours'));
+        $this->request([], [
+            'csrf_token' => $this->csrf->token(),
+            'customer_id' => '4', // le client ne change pas : cette valeur est ignorée
+            'lines' => [
+                ['product_id' => '6', 'quantity' => '5', 'unit_price' => '1'], // produit déjà commandé : prix de la commande (17 000)
+                ['product_id' => '3', 'quantity' => '10'],                       // produit ajouté : prix du jour (500)
+                ['product_id' => '', 'quantity' => '1'],
+            ],
+        ]);
+        $writes = $this->recordWrites();
+
+        $this->app->expects($this->never())->method('render');
+        $this->app->expects($this->once())->method('redirect')->with('/orders/2');
+
+        $this->controller()->update('2');
+
+        $this->assertSame(
+            [
+                ['update', ['orders', ['status' => 'en_cours'], 'id = ? AND status = ?', [2, 'en_cours']]],
+                ['delete', ['order_lines', 'order_id = ?', [2]]],
+                [
+                    'insert',
+                    [
+                        'order_lines',
+                        [
+                            ['order_id' => 2, 'product_id' => 6, 'quantity' => 5, 'unit_price' => 17000],
+                            ['order_id' => 2, 'product_id' => 3, 'quantity' => 10, 'unit_price' => 500],
+                        ],
+                    ],
+                ],
+            ],
+            $writes->getArrayCopy()
+        );
+        // 5 x 17 000 + 10 x 500 = 90 000
+        $this->assertSame('La commande n°2 a été modifiée. Nouveau total : ' . Format::money(90000) . ' Ar.', $this->session->get('flash_success'));
+    }
+
+    public function testUpdateKeepsAProductRemovedFromTheCatalogueWithItsOrderPrice(): void
+    {
+        $this->auth->login(3, 'Employe Test', 'utilisateur');
+        $this->stubEdit($this->orderRow(3, 'en_cours'));
+        $this->request([], [
+            'csrf_token' => $this->csrf->token(),
+            'lines' => [['product_id' => '7', 'quantity' => '4']],
+        ]);
+        $writes = $this->recordWrites();
+
+        $this->app->expects($this->once())->method('redirect')->with('/orders/2');
+
+        $this->controller()->update('2');
+
+        $this->assertSame(
+            ['insert', ['order_lines', [['order_id' => 2, 'product_id' => 7, 'quantity' => 4, 'unit_price' => 8000]]]],
+            $writes[2]
+        );
+    }
+
+    public function testUpdateWithInvalidDataShowsTheFormAgainAndSavesNothing(): void
+    {
+        $this->auth->login(3, 'Employe Test', 'utilisateur');
+        $this->stubEdit($this->orderRow(3, 'en_cours'));
+        $this->request([], [
+            'csrf_token' => $this->csrf->token(),
+            'lines' => [['product_id' => '6', 'quantity' => '0'], ['product_id' => '3', 'quantity' => '2']],
+        ]);
+
+        $this->db->expects($this->never())->method('transaction');
+        $this->app->expects($this->never())->method('redirect');
+        $this->app->expects($this->once())
+            ->method('render')
+            ->with('orders/form', $this->callback(static function (array $data): bool {
+                // pas d'erreur de client (il est fixe) ; la quantité 0 est signalée sur la ligne 1 ; la saisie est conservée
+                return array_keys($data['errors']) === ['line_1']
+                    && $data['order']['id'] === 2
+                    && $data['values']['customer_id'] === 2
+                    && count($data['values']['lines']) === 2
+                    && $data['values']['lines'][0]['product_id'] === 6
+                    && $data['values']['lines'][1]['total'] === 1000;
+            }));
+
+        $this->controller()->update('2');
+
+        $this->assertSame(422, $this->response->status());
+    }
+
+    public function testUpdateWithNoLineLeftIsRefused(): void
+    {
+        $this->auth->login(3, 'Employe Test', 'utilisateur');
+        $this->stubEdit($this->orderRow(3, 'en_cours'));
+        $this->request([], ['csrf_token' => $this->csrf->token(), 'lines' => [['product_id' => '', 'quantity' => '1']]]);
+
+        $this->db->expects($this->never())->method('transaction');
+        $this->app->expects($this->once())
+            ->method('render')
+            ->with('orders/form', $this->callback(static function (array $data): bool {
+                return isset($data['errors']['lines']);
+            }));
+
+        $this->controller()->update('2');
+
+        $this->assertSame(422, $this->response->status());
+    }
+
+    /**
+     * @dataProvider badCsrfProvider
+     *
+     * @param array<string, mixed> $csrf
+     */
+    public function testUpdateWithBadCsrfTokenSavesNothing(array $csrf): void
+    {
+        $this->auth->login(3, 'Employe Test', 'utilisateur');
+        $this->csrf->token();
+        $this->stubEdit($this->orderRow(3, 'en_cours'));
+        $this->request([], ['lines' => [['product_id' => '3', 'quantity' => '1']]] + $csrf);
+
+        $this->db->expects($this->never())->method('transaction');
+        $this->app->expects($this->never())->method('redirect');
+        $this->app->expects($this->once())->method('render')->with('orders/form', $this->anything());
+
+        $this->controller()->update('2');
+
+        $this->assertSame(403, $this->response->status());
+    }
+
+    public function testUpdateIsRefusedWhenTheOrderIsAlreadyDelivered(): void
+    {
+        $this->auth->login(3, 'Employe Test', 'utilisateur');
+        $this->stubEdit($this->orderRow(3, 'livree'));
+        $this->request([], ['csrf_token' => $this->csrf->token(), 'lines' => [['product_id' => '3', 'quantity' => '1']]]);
+
+        $this->db->expects($this->never())->method('transaction');
+        $this->app->expects($this->once())->method('render')->with('orders/locked', ['order' => ['id' => 2, 'status' => 'livree']]);
+        $this->app->expects($this->never())->method('redirect');
+
+        $this->controller()->update('2');
+
+        $this->assertSame(403, $this->response->status());
+    }
+
+    public function testUpdateTouchesNothingIfTheOrderLeavesTheInProgressStatusMeanwhile(): void
+    {
+        $this->auth->login(3, 'Employe Test', 'utilisateur');
+        $this->stubEdit($this->orderRow(3, 'en_cours')); // vu « en cours » à l'ouverture...
+        $this->request([], ['csrf_token' => $this->csrf->token(), 'lines' => [['product_id' => '3', 'quantity' => '1']]]);
+        $writes = $this->recordWrites(0); // ...mais plus au moment d'écrire : l'instruction de verrou ne touche aucune ligne
+        $this->db->method('fetchField')->willReturn('annulee');
+
+        $this->app->expects($this->once())->method('render')->with('orders/locked', ['order' => ['id' => 2, 'status' => 'annulee']]);
+        $this->app->expects($this->never())->method('redirect');
+
+        $this->controller()->update('2');
+
+        $this->assertSame(403, $this->response->status());
+        $this->assertCount(1, $writes); // seulement l'instruction de verrou : pas de suppression ni d'insertion
+        $this->assertNull($this->session->get('flash_success'));
+    }
+
+    public function testAUserCannotUpdateTheOrderOfSomeoneElse(): void
+    {
+        $this->auth->login(3, 'Employe Test', 'utilisateur');
+        $this->stubEdit($this->orderRow(2, 'en_cours'));
+        $this->request([], ['csrf_token' => $this->csrf->token(), 'lines' => [['product_id' => '3', 'quantity' => '1']]]);
+
+        $this->db->expects($this->never())->method('transaction');
+        $this->app->expects($this->once())->method('notFound');
+        $this->app->expects($this->never())->method('redirect');
+
+        $this->controller()->update('2');
+    }
+
+    public function testUpdateSendsAVisitorToTheLoginPage(): void
+    {
+        $this->request([], ['lines' => [['product_id' => '3', 'quantity' => '1']]]);
+
+        $this->db->expects($this->never())->method('transaction');
+        $this->app->expects($this->once())->method('redirect')->with('/login');
+
+        $this->controller()->update('2');
     }
 }

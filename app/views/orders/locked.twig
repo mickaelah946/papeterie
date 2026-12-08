@@ -1,0 +1,13 @@
+{% extends 'layout.twig' %}
+
+{% block title %}Modification impossible — Papeterie{% endblock %}
+
+{% block page_class %} page--form{% endblock %}
+
+{% block body %}
+<div class="card">
+    <h1 class="card__title--lg">Modification impossible</h1>
+    <p>La commande #{{ order.id }} est <strong>{{ order.status|status_label|lower }}</strong> : seule une commande « en cours » peut être modifiée.</p>
+    <p class="mb-0"><a href="{{ base_url }}orders/{{ order.id }}">← Retour à la commande #{{ order.id }}</a></p>
+</div>
+{% endblock %}

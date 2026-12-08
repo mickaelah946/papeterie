@@ -38,8 +38,9 @@ $router->group('', function (Router $router) use ($config) {
         // Catalogue des produits : public (visiteurs compris).
         $router->get('/products', [ProductController::class, 'index']);
 
-        // Voir les clients, voir et créer des commandes : utilisateur, gestionnaire et administrateur (il faut être connecté).
-        // Un utilisateur ne voit que les commandes qu'il a saisies (vérifié dans OrderController).
+        // Voir les clients, voir, créer et modifier des commandes : utilisateur, gestionnaire et administrateur (il faut être connecté).
+        // Un utilisateur ne voit et ne modifie que les commandes qu'il a saisies ; seule une commande « en cours » se modifie
+        // (vérifié dans OrderController).
         $router->group('', function (Router $router) {
             $router->get('/customers', [CustomerController::class, 'index']);
             $router->get('/customers/@id:[0-9]+', [CustomerController::class, 'show']);
@@ -48,6 +49,8 @@ $router->group('', function (Router $router) use ($config) {
             $router->get('/orders/new', [OrderController::class, 'create']);
             $router->post('/orders', [OrderController::class, 'store']);
             $router->get('/orders/@id:[0-9]+', [OrderController::class, 'show']);
+            $router->get('/orders/@id:[0-9]+/edit', [OrderController::class, 'edit']);
+            $router->post('/orders/@id:[0-9]+', [OrderController::class, 'update']);
         }, [LoggedInMiddleware::class]);
 
         // Gérer les comptes et les rôles : administrateur seulement.
