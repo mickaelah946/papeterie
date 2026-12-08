@@ -139,25 +139,24 @@ Le menu en haut de chaque page s'adapte au profil et indique le profil courant. 
 | Clients : créer, modifier, supprimer | `/customers/new`, `/customers/N/edit` | | | ✔ | ✔ |
 | Commandes : voir | `/orders`, `/orders/N` | | les siennes | toutes | toutes |
 | Commandes : créer | `/orders/new` | | ✔ | ✔ | ✔ |
-| Commandes : modifier les lignes (seulement si elle est un « Brouillon ») | `/orders/N/edit` | | les siennes | toutes | toutes |
-| Commandes : changer le statut (valider, marquer livrée, annuler) | boutons de `/orders/N` | | | ✔ | ✔ |
+| Commandes : modifier les lignes (seulement si elle est « En cours ») | `/orders/N/edit` | | les siennes | toutes | toutes |
+| Commandes : changer le statut (marquer livrée, annuler) | boutons de `/orders/N` | | | ✔ | ✔ |
 | Tableau de bord (chiffre d'affaires, ventes) | `/dashboard` | | | ✔ | ✔ |
 | Comptes et rôles | `/accounts` | | | | ✔ |
 
 Un visiteur qui ouvre une page protégée est renvoyé vers la connexion ; une personne connectée sans le droit voit la page « Accès refusé ». Le nouveau rôle d'un compte s'applique à sa prochaine connexion.
 
-**Modifier une commande.** On peut changer les produits et les quantités, jamais le client. Seule une commande « Brouillon » se modifie : une commande validée, livrée ou annulée est figée (page « Modification impossible »). Le total n'est pas stocké : il est recalculé à partir des lignes, à l'écran pendant la saisie et sur le serveur à l'enregistrement. Les prix ne viennent jamais du formulaire : un produit déjà dans la commande garde le prix de la commande (même si le catalogue a changé depuis), un produit ajouté prend le prix du jour.
+**Modifier une commande.** On peut changer les produits et les quantités, jamais le client. Seule une commande « En cours » se modifie : une commande livrée ou annulée est figée (page « Modification impossible »). Le total n'est pas stocké : il est recalculé à partir des lignes, à l'écran pendant la saisie et sur le serveur à l'enregistrement. Les prix ne viennent jamais du formulaire : un produit déjà dans la commande garde le prix de la commande (même si le catalogue a changé depuis), un produit ajouté prend le prix du jour.
 
-**Statuts d'une commande.** Une commande est créée « Brouillon ». Le gestionnaire ou l'administrateur la fait avancer avec les boutons de la fiche : « Brouillon » vers « Validée », puis « Validée » vers « Livrée ». Il peut l'annuler tant qu'elle n'est pas livrée. « Livrée » et « Annulée » sont définitifs. Le serveur refuse tout autre changement (message d'erreur, code 422), et une commande déjà changée par quelqu'un d'autre n'est pas écrasée (code 409). Un utilisateur ne voit pas ces boutons, et le serveur lui répond « Accès refusé » s'il envoie la demande quand même.
+**Statuts d'une commande.** Une commande a trois statuts : « En cours », « Livrée » et « Annulée ». Elle est créée « En cours ». Le gestionnaire ou l'administrateur la passe à « Livrée » ou à « Annulée » avec les boutons de la fiche. « Livrée » et « Annulée » sont définitifs. Le serveur refuse tout autre changement (message d'erreur, code 422), et une commande déjà changée par quelqu'un d'autre n'est pas écrasée (code 409). Un utilisateur ne voit pas ces boutons, et le serveur lui répond « Accès refusé » s'il envoie la demande quand même.
 
 | Statut | Passage possible vers |
 |---|---|
-| Brouillon | Validée, Annulée |
-| Validée | Livrée, Annulée |
+| En cours | Livrée, Annulée |
 | Livrée | aucun |
 | Annulée | aucun |
 
-Les statuts ayant changé (`en_cours` est devenu `brouillon`, `validee` est nouveau), la base doit être recréée après avoir récupéré cette version : `php database/init.php`.
+**Base créée avec les anciens statuts.** Si votre base a des commandes « Brouillon » ou « Validée » (version à quatre statuts), lancez `php database/migrer-statuts.php` : la base passe à trois statuts sans perdre de données (ces commandes deviennent « En cours »), après une copie de sécurité dans `app/log/`. Si la base a déjà trois statuts, le script ne change rien. `php database/init.php` repart de zéro, mais efface les données.
 
 ## Tri, recherche et paramètres de l'adresse
 

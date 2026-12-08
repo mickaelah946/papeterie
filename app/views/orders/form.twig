@@ -81,10 +81,10 @@
                 <div><dt>Lignes</dt><dd id="sum-lines">{{ summary.lines }}</dd></div>
                 <div><dt>Articles</dt><dd id="sum-items">{{ summary.items }}</dd></div>
                 {% if order %}
-                    <div><dt>Statut</dt><dd>Brouillon</dd></div>
+                    <div><dt>Statut</dt><dd>En cours</dd></div>
                     <div><dt>Total enregistré</dt><dd>{{ order.total|ar }} Ar</dd></div>
                 {% else %}
-                    <div><dt>Statut à la création</dt><dd>Brouillon</dd></div>
+                    <div><dt>Statut à la création</dt><dd>En cours</dd></div>
                 {% endif %}
             </dl>
             <div class="total-box">

@@ -113,7 +113,7 @@ Le rôle « visiteur » n'est pas stocké : un visiteur n'est pas connecté.
 | id | INTEGER | clé primaire |
 | customer_id | INTEGER | obligatoire, clé étrangère vers customers, `RESTRICT` |
 | user_id | INTEGER | obligatoire, clé étrangère vers users (qui a saisi la commande) |
-| status | TEXT | obligatoire, défaut `brouillon`, quatre valeurs permises : `brouillon`, `validee`, `livree`, `annulee` (`CHECK`) |
+| status | TEXT | obligatoire, défaut `en_cours`, trois valeurs permises : `en_cours`, `livree`, `annulee` (`CHECK`) |
 | created_at | TEXT | obligatoire |
 
 ### order_lines (lignes de commande)
@@ -132,7 +132,7 @@ Le rôle « visiteur » n'est pas stocké : un visiteur n'est pas connecté.
 - **Dates en TEXT au format ISO 8601** : SQLite n'a pas de type date.
 - **Prix en nombres entiers** (INTEGER), pour éviter les arrondis des nombres décimaux.
 - **Stock en nombre entier, jamais négatif** (`CHECK (stock >= 0)`) : la base refuse un stock négatif, même si le formulaire est contourné. Les valeurs de stock de `seed.sql` sont inventées, pour les tests. Point ouvert : le stock ne diminue pas automatiquement quand une commande est créée ; à confirmer avec l'enseignant. Attention : SQLite refuse un stock négatif mais accepte du texte (`abc`) dans une colonne `INTEGER` ; le formulaire doit donc vérifier que le stock (et le prix) est bien un nombre entier.
-- **Statuts d'une commande** : `brouillon` → `validee` → `livree` ; `annulee` est possible depuis `brouillon` ou `validee`, et par le gestionnaire ou l'administrateur seulement. `livree` et `annulee` sont finaux. La base refuse une valeur inconnue (`CHECK`) ; les changements permis sont vérifiés par le code (`App\Utils\OrderStatus`), avec un `UPDATE ... WHERE status = ancien statut` pour qu'une commande déjà changée par quelqu'un d'autre ne soit pas écrasée. Seul un brouillon se modifie. Le stock ne change pas avec le statut (point ouvert, voir plus haut).
+- **Statuts d'une commande** : trois statuts. Une commande est créée `en_cours`, puis le gestionnaire ou l'administrateur la passe à `livree` ou à `annulee` (seuls changements permis). `livree` et `annulee` sont finaux. La base refuse une valeur inconnue (`CHECK`) ; les changements permis sont vérifiés par le code (`App\Utils\OrderStatus`), avec un `UPDATE ... WHERE status = ancien statut` pour qu'une commande déjà changée par quelqu'un d'autre ne soit pas écrasée. Seule une commande `en_cours` se modifie. Une base créée avec l'ancienne version à quatre statuts se met à jour avec `php database/migrer-statuts.php`. Le stock ne change pas avec le statut (point ouvert, voir plus haut).
 - **Prix copié dans la ligne de commande** (`unit_price`) : si le prix du produit change plus tard, les anciennes commandes gardent leur montant.
 - **Suppression logique** pour les clients et les produits (colonne `deleted_at`), pour garder l'historique des commandes.
 - **`CASCADE`** seulement pour les lignes d'une commande ; `RESTRICT` ailleurs.

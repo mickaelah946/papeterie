@@ -271,10 +271,10 @@ class OrderControllerTest extends TestCase
         $this->controller()->show('2');
     }
 
-    public function testShowOffersTheEditionOnlyWhileTheOrderIsADraft(): void
+    public function testShowOffersTheEditionOnlyWhileTheOrderIsInProgress(): void
     {
         $this->auth->login(3, 'Employe Test', 'utilisateur');
-        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->orderRow(3, 'brouillon')], []);
+        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->orderRow(3, 'en_cours')], []);
 
         $this->app->expects($this->once())
             ->method('render')
@@ -402,7 +402,7 @@ class OrderControllerTest extends TestCase
 
         $this->controller()->store();
 
-        $this->assertSame(['orders', ['customer_id' => 2, 'user_id' => 3, 'status' => 'brouillon']], $inserts[0]);
+        $this->assertSame(['orders', ['customer_id' => 2, 'user_id' => 3, 'status' => 'en_cours']], $inserts[0]);
         $this->assertSame(
             [
                 'order_lines',
@@ -522,7 +522,7 @@ class OrderControllerTest extends TestCase
     public function testEditShowsTheOrderLinesWithTheirOriginalPrices(): void
     {
         $this->auth->login(3, 'Employe Test', 'utilisateur');
-        $this->stubEdit($this->orderRow(3, 'brouillon'));
+        $this->stubEdit($this->orderRow(3, 'en_cours'));
 
         $this->app->expects($this->once())
             ->method('render')
@@ -556,7 +556,7 @@ class OrderControllerTest extends TestCase
         $this->assertSame(200, $this->response->status());
     }
 
-    public function testEditIsRefusedWhenTheOrderIsNotADraft(): void
+    public function testEditIsRefusedWhenTheOrderIsNotInProgress(): void
     {
         $this->auth->login(2, 'Gestionnaire Test', 'gestionnaire');
         $this->stubEdit($this->orderRow(3, 'livree'));
@@ -568,10 +568,10 @@ class OrderControllerTest extends TestCase
         $this->assertSame(403, $this->response->status());
     }
 
-    public function testAManagerCanEditAnyDraftOrder(): void
+    public function testAManagerCanEditAnyOrderInProgress(): void
     {
         $this->auth->login(2, 'Gestionnaire Test', 'gestionnaire');
-        $this->stubEdit($this->orderRow(3, 'brouillon')); // saisie par le compte n°3
+        $this->stubEdit($this->orderRow(3, 'en_cours')); // saisie par le compte n°3
 
         $this->app->expects($this->once())->method('render')->with('orders/form', $this->anything());
         $this->app->expects($this->never())->method('notFound');
@@ -582,7 +582,7 @@ class OrderControllerTest extends TestCase
     public function testAUserCannotEditTheOrderOfSomeoneElse(): void
     {
         $this->auth->login(3, 'Employe Test', 'utilisateur');
-        $this->stubEdit($this->orderRow(2, 'brouillon')); // saisie par le compte n°2
+        $this->stubEdit($this->orderRow(2, 'en_cours')); // saisie par le compte n°2
 
         $this->app->expects($this->never())->method('render');
         $this->app->expects($this->once())->method('notFound');
@@ -643,7 +643,7 @@ class OrderControllerTest extends TestCase
     public function testUpdateReplacesTheLinesKeepingOriginalPricesAndIgnoringTheFormPrice(): void
     {
         $this->auth->login(3, 'Employe Test', 'utilisateur');
-        $this->stubEdit($this->orderRow(3, 'brouillon'));
+        $this->stubEdit($this->orderRow(3, 'en_cours'));
         $this->request([], [
             'csrf_token' => $this->csrf->token(),
             'customer_id' => '4', // le client ne change pas : cette valeur est ignorée
@@ -662,7 +662,7 @@ class OrderControllerTest extends TestCase
 
         $this->assertSame(
             [
-                ['update', ['orders', ['status' => 'brouillon'], 'id = ? AND status = ?', [2, 'brouillon']]],
+                ['update', ['orders', ['status' => 'en_cours'], 'id = ? AND status = ?', [2, 'en_cours']]],
                 ['delete', ['order_lines', 'order_id = ?', [2]]],
                 [
                     'insert',
@@ -684,7 +684,7 @@ class OrderControllerTest extends TestCase
     public function testUpdateKeepsAProductRemovedFromTheCatalogueWithItsOrderPrice(): void
     {
         $this->auth->login(3, 'Employe Test', 'utilisateur');
-        $this->stubEdit($this->orderRow(3, 'brouillon'));
+        $this->stubEdit($this->orderRow(3, 'en_cours'));
         $this->request([], [
             'csrf_token' => $this->csrf->token(),
             'lines' => [['product_id' => '7', 'quantity' => '4']],
@@ -704,7 +704,7 @@ class OrderControllerTest extends TestCase
     public function testUpdateWithInvalidDataShowsTheFormAgainAndSavesNothing(): void
     {
         $this->auth->login(3, 'Employe Test', 'utilisateur');
-        $this->stubEdit($this->orderRow(3, 'brouillon'));
+        $this->stubEdit($this->orderRow(3, 'en_cours'));
         $this->request([], [
             'csrf_token' => $this->csrf->token(),
             'lines' => [['product_id' => '6', 'quantity' => '0'], ['product_id' => '3', 'quantity' => '2']],
@@ -732,7 +732,7 @@ class OrderControllerTest extends TestCase
     public function testUpdateWithNoLineLeftIsRefused(): void
     {
         $this->auth->login(3, 'Employe Test', 'utilisateur');
-        $this->stubEdit($this->orderRow(3, 'brouillon'));
+        $this->stubEdit($this->orderRow(3, 'en_cours'));
         $this->request([], ['csrf_token' => $this->csrf->token(), 'lines' => [['product_id' => '', 'quantity' => '1']]]);
 
         $this->db->expects($this->never())->method('transaction');
@@ -756,7 +756,7 @@ class OrderControllerTest extends TestCase
     {
         $this->auth->login(3, 'Employe Test', 'utilisateur');
         $this->csrf->token();
-        $this->stubEdit($this->orderRow(3, 'brouillon'));
+        $this->stubEdit($this->orderRow(3, 'en_cours'));
         $this->request([], ['lines' => [['product_id' => '3', 'quantity' => '1']]] + $csrf);
 
         $this->db->expects($this->never())->method('transaction');
@@ -783,10 +783,10 @@ class OrderControllerTest extends TestCase
         $this->assertSame(403, $this->response->status());
     }
 
-    public function testUpdateTouchesNothingIfTheOrderLeavesTheDraftStatusMeanwhile(): void
+    public function testUpdateTouchesNothingIfTheOrderLeavesTheInProgressStatusMeanwhile(): void
     {
         $this->auth->login(3, 'Employe Test', 'utilisateur');
-        $this->stubEdit($this->orderRow(3, 'brouillon')); // vu « brouillon » à l'ouverture...
+        $this->stubEdit($this->orderRow(3, 'en_cours')); // vu « en cours » à l'ouverture...
         $this->request([], ['csrf_token' => $this->csrf->token(), 'lines' => [['product_id' => '3', 'quantity' => '1']]]);
         $writes = $this->recordWrites(0); // ...mais plus au moment d'écrire : l'instruction de verrou ne touche aucune ligne
         $this->db->method('fetchField')->willReturn('annulee');
@@ -804,7 +804,7 @@ class OrderControllerTest extends TestCase
     public function testAUserCannotUpdateTheOrderOfSomeoneElse(): void
     {
         $this->auth->login(3, 'Employe Test', 'utilisateur');
-        $this->stubEdit($this->orderRow(2, 'brouillon'));
+        $this->stubEdit($this->orderRow(2, 'en_cours'));
         $this->request([], ['csrf_token' => $this->csrf->token(), 'lines' => [['product_id' => '3', 'quantity' => '1']]]);
 
         $this->db->expects($this->never())->method('transaction');
@@ -831,14 +831,14 @@ class OrderControllerTest extends TestCase
     public function testShowOffersTheNextStatusesToAManager(): void
     {
         $this->auth->login(2, 'Gestionnaire Test', 'gestionnaire');
-        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->orderRow(3, 'brouillon')], []);
+        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->orderRow(3, 'en_cours')], []);
         $token = $this->csrf->token();
 
         $this->app->expects($this->once())
             ->method('render')
             ->with('orders/show', $this->callback(static function (array $data) use ($token): bool {
                 return $data['transitions'] === [
-                        ['status' => 'validee', 'label' => 'Valider la commande'],
+                        ['status' => 'livree', 'label' => 'Marquer comme livrée'],
                         ['status' => 'annulee', 'label' => 'Annuler la commande'],
                     ]
                     && $data['csrf_token'] === $token
@@ -851,7 +851,7 @@ class OrderControllerTest extends TestCase
     public function testShowOffersNoStatusButtonToAUser(): void
     {
         $this->auth->login(3, 'Employe Test', 'utilisateur');
-        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->orderRow(3, 'brouillon')], []);
+        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->orderRow(3, 'en_cours')], []);
 
         $this->app->expects($this->once())
             ->method('render')
@@ -882,10 +882,8 @@ class OrderControllerTest extends TestCase
     public function allowedChangeProvider(): array
     {
         return [
-            'valider un brouillon' => ['brouillon', 'validee', 'validée'],
-            'livrer une commande validée' => ['validee', 'livree', 'livrée'],
-            'annuler un brouillon' => ['brouillon', 'annulee', 'annulée'],
-            'annuler une commande validée' => ['validee', 'annulee', 'annulée'],
+            'livrer une commande en cours' => ['en_cours', 'livree', 'livrée'],
+            'annuler une commande en cours' => ['en_cours', 'annulee', 'annulée'],
         ];
     }
 
@@ -913,12 +911,12 @@ class OrderControllerTest extends TestCase
     public function testAnAdministratorCanCancelAnOrder(): void
     {
         $this->auth->login(1, 'Admin Papeterie', 'administrateur');
-        $this->db->method('fetchAll')->willReturn([$this->orderRow(3, 'validee')]);
+        $this->db->method('fetchAll')->willReturn([$this->orderRow(3, 'en_cours')]);
         $this->request([], ['csrf_token' => $this->csrf->token(), 'status' => 'annulee']);
 
         $this->db->expects($this->once())
             ->method('update')
-            ->with('orders', ['status' => 'annulee'], 'id = ? AND status = ?', [2, 'validee'])
+            ->with('orders', ['status' => 'annulee'], 'id = ? AND status = ?', [2, 'en_cours'])
             ->willReturn(1);
         $this->app->expects($this->once())->method('redirect')->with('/orders/2');
 
@@ -931,12 +929,11 @@ class OrderControllerTest extends TestCase
     public function forbiddenChangeProvider(): array
     {
         return [
-            'brouillon vers livrée' => ['brouillon', 'livree', 'brouillon', 'livrée'],
-            'validée vers brouillon' => ['validee', 'brouillon', 'validée', 'brouillon'],
             'livrée vers annulée' => ['livree', 'annulee', 'livrée', 'annulée'],
-            'livrée vers validée' => ['livree', 'validee', 'livrée', 'validée'],
-            'annulée vers brouillon' => ['annulee', 'brouillon', 'annulée', 'brouillon'],
-            'même statut' => ['brouillon', 'brouillon', 'brouillon', 'brouillon'],
+            'livrée vers en cours' => ['livree', 'en_cours', 'livrée', 'en cours'],
+            'annulée vers en cours' => ['annulee', 'en_cours', 'annulée', 'en cours'],
+            'annulée vers livrée' => ['annulee', 'livree', 'annulée', 'livrée'],
+            'même statut' => ['en_cours', 'en_cours', 'en cours', 'en cours'],
         ];
     }
 
@@ -971,10 +968,11 @@ class OrderControllerTest extends TestCase
     {
         return [
             'mot inconnu' => [['status' => 'termine']],
-            'ancien nom' => [['status' => 'en_cours']],
+            'ancien statut brouillon' => [['status' => 'brouillon']],
+            'ancien statut validée' => [['status' => 'validee']],
             'vide' => [['status' => '']],
             'absent' => [[]],
-            'tableau' => [['status' => ['validee']]],
+            'tableau' => [['status' => ['livree']]],
         ];
     }
 
@@ -986,7 +984,7 @@ class OrderControllerTest extends TestCase
     public function testAnUnknownStatusIsRefused(array $fields): void
     {
         $this->auth->login(2, 'Gestionnaire Test', 'gestionnaire');
-        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->orderRow(3, 'brouillon')], []);
+        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->orderRow(3, 'en_cours')], []);
         $this->request([], array_merge(['csrf_token' => $this->csrf->token()], $fields));
 
         $this->db->expects($this->never())->method('update');
@@ -1005,8 +1003,8 @@ class OrderControllerTest extends TestCase
     public function testChangeStatusIsRefusedWhenTheFormHasExpired(): void
     {
         $this->auth->login(2, 'Gestionnaire Test', 'gestionnaire');
-        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->orderRow(3, 'brouillon')], []);
-        $this->request([], ['csrf_token' => 'faux-jeton', 'status' => 'validee']);
+        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->orderRow(3, 'en_cours')], []);
+        $this->request([], ['csrf_token' => 'faux-jeton', 'status' => 'livree']);
 
         $this->db->expects($this->never())->method('update');
         $this->app->expects($this->never())->method('redirect');
@@ -1025,12 +1023,12 @@ class OrderControllerTest extends TestCase
     {
         $this->auth->login(2, 'Gestionnaire Test', 'gestionnaire');
         // lecture, relecture après l'échec (quelqu'un a annulé la commande entre-temps), puis lignes de la commande
-        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->orderRow(3, 'brouillon')], [$this->orderRow(3, 'annulee')], []);
-        $this->request([], ['csrf_token' => $this->csrf->token(), 'status' => 'validee']);
+        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->orderRow(3, 'en_cours')], [$this->orderRow(3, 'annulee')], []);
+        $this->request([], ['csrf_token' => $this->csrf->token(), 'status' => 'livree']);
 
         $this->db->expects($this->once())
             ->method('update')
-            ->with('orders', ['status' => 'validee'], 'id = ? AND status = ?', [2, 'brouillon'])
+            ->with('orders', ['status' => 'livree'], 'id = ? AND status = ?', [2, 'en_cours'])
             ->willReturn(0);
         $this->app->expects($this->never())->method('redirect');
         $this->app->expects($this->once())
@@ -1050,8 +1048,8 @@ class OrderControllerTest extends TestCase
     public function testAUserCannotChangeTheStatusEvenOfHisOwnOrder(): void
     {
         $this->auth->login(3, 'Employe Test', 'utilisateur');
-        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->orderRow(3, 'brouillon')], []);
-        $this->request([], ['csrf_token' => $this->csrf->token(), 'status' => 'validee']);
+        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->orderRow(3, 'en_cours')], []);
+        $this->request([], ['csrf_token' => $this->csrf->token(), 'status' => 'livree']);
 
         $this->db->expects($this->never())->method('update');
         $this->app->expects($this->never())->method('redirect');
@@ -1071,7 +1069,7 @@ class OrderControllerTest extends TestCase
     {
         $this->auth->login(2, 'Gestionnaire Test', 'gestionnaire');
         $this->db->method('fetchAll')->willReturn([]);
-        $this->request([], ['csrf_token' => $this->csrf->token(), 'status' => 'validee']);
+        $this->request([], ['csrf_token' => $this->csrf->token(), 'status' => 'livree']);
 
         $this->db->expects($this->never())->method('update');
         $this->app->expects($this->never())->method('render');
@@ -1082,7 +1080,7 @@ class OrderControllerTest extends TestCase
 
     public function testChangeStatusSendsAVisitorToTheLoginPage(): void
     {
-        $this->request([], ['status' => 'validee']);
+        $this->request([], ['status' => 'livree']);
 
         $this->db->expects($this->never())->method('update');
         $this->app->expects($this->once())->method('redirect')->with('/login');

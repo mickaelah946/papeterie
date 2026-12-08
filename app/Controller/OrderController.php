@@ -21,7 +21,7 @@ use flight\util\Collection;
  *
  * Un « utilisateur » ne voit que les commandes qu'il a saisies ; le gestionnaire et l'administrateur voient tout.
  * Une commande d'un autre est traitée comme introuvable (404), pas comme interdite : on ne révèle pas qu'elle existe.
- * Les mêmes personnes peuvent modifier les lignes d'une commande, tant qu'elle est un « brouillon ».
+ * Les mêmes personnes peuvent modifier les lignes d'une commande, tant qu'elle est « en cours ».
  * Seuls le gestionnaire et l'administrateur changent le statut (validation, livraison, annulation) : la route est
  * dans le groupe ManagerMiddleware, et les changements permis sont dans OrderStatus.
  *
@@ -277,7 +277,7 @@ class OrderController
             $newId = (int) $db->insert('orders', [
                 'customer_id' => $customerId,
                 'user_id' => $user['id'],
-                'status' => OrderStatus::DRAFT,
+                'status' => OrderStatus::IN_PROGRESS,
             ]);
 
             $rows = [];
@@ -393,8 +393,8 @@ class OrderController
         $lines = $result['lines'];
         $saved = $this->db->transaction(function (SimplePdo $db) use ($orderId, $lines): bool {
             // Cette instruction prend le verrou d'écriture et vérifie le statut en même temps : si la commande vient
-            // d'être validée, livrée ou annulée par quelqu'un d'autre, aucune ligne n'est touchée.
-            if ($db->update('orders', ['status' => OrderStatus::DRAFT], 'id = ? AND status = ?', [$orderId, OrderStatus::DRAFT]) === 0) {
+            // d'être livrée ou annulée par quelqu'un d'autre, aucune ligne n'est touchée.
+            if ($db->update('orders', ['status' => OrderStatus::IN_PROGRESS], 'id = ? AND status = ?', [$orderId, OrderStatus::IN_PROGRESS]) === 0) {
                 return false;
             }
 
@@ -611,7 +611,7 @@ class OrderController
     }
 
     /**
-     * Page « modification impossible » : la commande n'est plus un brouillon.
+     * Page « modification impossible » : la commande n'est plus « en cours ».
      */
     private function renderLocked(int $orderId, string $status): void
     {

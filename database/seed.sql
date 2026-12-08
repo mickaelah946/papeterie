@@ -35,12 +35,12 @@ INSERT INTO customers (id, name, phone, email, address, created_at, deleted_at) 
  (5, 'Ancien client',        NULL,            NULL,                    NULL,                       '2026-12-01T09:40:00Z', '2026-12-06T09:00:00Z');
 
 INSERT INTO orders (id, customer_id, user_id, status, created_at) VALUES
- (1, 1, 3, 'livree',    '2026-12-02T09:00:00Z'),
- (2, 2, 3, 'livree',    '2026-12-03T14:00:00Z'),
- (3, 1, 3, 'brouillon', '2026-12-05T08:30:00Z'),
- (4, 3, 2, 'validee',   '2026-12-05T16:00:00Z'),
- (5, 4, 3, 'annulee',   '2026-12-06T10:00:00Z'),
- (6, 2, 3, 'brouillon', '2026-12-07T09:15:00Z');
+ (1, 1, 3, 'livree',   '2026-12-02T09:00:00Z'),
+ (2, 2, 3, 'livree',   '2026-12-03T14:00:00Z'),
+ (3, 1, 3, 'en_cours', '2026-12-05T08:30:00Z'),
+ (4, 3, 2, 'en_cours', '2026-12-05T16:00:00Z'),
+ (5, 4, 3, 'annulee',  '2026-12-06T10:00:00Z'),
+ (6, 2, 3, 'en_cours', '2026-12-07T09:15:00Z');
 
 INSERT INTO order_lines (id, order_id, product_id, quantity, unit_price) VALUES
  (1,  1, 1, 20, 1500),
