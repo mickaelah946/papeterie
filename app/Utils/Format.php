@@ -10,12 +10,6 @@ namespace App\Utils;
  */
 final class Format
 {
-    private const STATUS_LABELS = [
-        'en_cours' => 'En cours',
-        'livree' => 'Livrée',
-        'annulee' => 'Annulée',
-    ];
-
     /**
      * Montant entier avec un espace insécable entre les milliers : 131000 devient « 131 000 ».
      * Les prix sont des nombres entiers (ariary), sans décimales.
@@ -44,12 +38,12 @@ final class Format
     }
 
     /**
-     * Statut de commande de la base (« en_cours ») en texte lisible (« En cours »).
+     * Statut de commande de la base (« validee ») en texte lisible (« Validée »). La liste des statuts est dans OrderStatus.
      *
      * @param mixed $value
      */
     public static function statusLabel($value): string
     {
-        return is_string($value) && isset(self::STATUS_LABELS[$value]) ? self::STATUS_LABELS[$value] : '';
+        return OrderStatus::label($value);
     }
 }

@@ -6,6 +6,7 @@ namespace App\Controller;
 
 use App\Utils\ChartBuilder;
 use App\Utils\Format;
+use App\Utils\OrderStatus;
 use DateTimeImmutable;
 use flight\database\SimplePdo;
 use flight\Engine;
@@ -51,7 +52,7 @@ class DashboardController
         $start = $from . 'T00:00:00Z';
         $end = $to . 'T23:59:59Z';
 
-        $statuses = ['en_cours' => 0, 'livree' => 0, 'annulee' => 0];
+        $statuses = array_fill_keys(OrderStatus::all(), 0);
         $ordersTotal = 0;
         foreach ($this->db->fetchAll(
             'SELECT status, COUNT(*) AS n FROM orders WHERE created_at BETWEEN ? AND ? GROUP BY status',

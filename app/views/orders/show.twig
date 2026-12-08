@@ -5,6 +5,13 @@
 {% block body %}
 <p class="back-link"><a href="{{ base_url }}orders">← {{ auth.role == 'utilisateur' ? 'Mes commandes' : 'Toutes les commandes' }}</a></p>
 
+{% if error %}
+    <div class="alert alert--error" role="alert">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l10 18H2L12 3z"/><path d="M12 10v4M12 17.5v.5"/></svg>
+        <span>{{ error }}</span>
+    </div>
+{% endif %}
+
 <div class="page-head">
     <div>
         <h1>Commande #{{ order.id }}</h1>
@@ -38,6 +45,18 @@
             <dt>Statut</dt>
             <dd>{{ order.status|status_label }}</dd>
         </dl>
+
+        {% if transitions %}
+            <h2 class="mt-24">Changer le statut</h2>
+            {% for step in transitions %}
+                <form method="post" action="{{ base_url }}orders/{{ order.id }}/status" class="status-form">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <input type="hidden" name="status" value="{{ step.status }}">
+                    <button type="submit" class="btn btn--small btn--block {{ step.status == 'annulee' ? 'btn--danger-outline' : '' }}">{{ step.label }}</button>
+                </form>
+            {% endfor %}
+            <p class="muted small">Une commande livrée ou annulée ne peut plus changer de statut.</p>
+        {% endif %}
     </section>
 
     <section class="card card--flush cols__main">
