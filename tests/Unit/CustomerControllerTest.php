@@ -105,22 +105,47 @@ class CustomerControllerTest extends TestCase
 
         $this->app->expects($this->once())
             ->method('render')
-            ->with('customers/index', [
-                'customers' => $rows,
-                'page' => 1,
-                'totalPages' => 3,
-                'total' => 7,
-                'first' => 1,
-                'last' => 1,
-                'q' => '',
-                'sort' => 'created',
-                'sorts' => [
-                    'created' => 'Plus anciens d\'abord',
-                    'recent' => 'Plus récents d\'abord',
-                    'name' => 'Nom (A à Z)',
-                ],
-                'params' => [],
-            ]);
+            ->with('customers/index', $this->callback(static function (array $data) use ($rows): bool {
+                return $data['customers'] === $rows
+                    && $data['page'] === 1
+                    && $data['totalPages'] === 3
+                    && $data['total'] === 7
+                    && $data['first'] === 1
+                    && $data['last'] === 1
+                    && $data['q'] === ''
+                    // tri par défaut : rien à garder dans les adresses
+                    && $data['sort'] === 'created'
+                    && $data['dir'] === 'asc'
+                    && $data['sortParams'] === []
+                    && $data['params'] === []
+                    && array_keys($data['headers']) === ['name', 'phone', 'email', 'created']
+                    && $data['headers']['created']['active'] === true
+                    && $data['headers']['created']['aria'] === 'ascending'
+                    && $data['headers']['name']['query'] === 'sort=name&dir=asc';
+            }));
+
+        $this->controller()->index();
+    }
+
+    public function testIndexHeadersAndPaginationKeepSearchAndSort(): void
+    {
+        $this->get(['q' => 'Lys', 'sort' => 'email', 'dir' => 'desc', 'page' => '2']);
+        $this->db->method('fetchField')->willReturn('7');
+        $this->db->method('fetchAll')->willReturn([]);
+
+        $this->app->expects($this->once())
+            ->method('render')
+            ->with('customers/index', $this->callback(static function (array $data): bool {
+                return $data['page'] === 2
+                    // la pagination garde la recherche et le tri
+                    && $data['params'] === ['q' => 'Lys', 'sort' => 'email', 'dir' => 'desc']
+                    // le formulaire de recherche garde le tri seulement
+                    && $data['sortParams'] === ['sort' => 'email', 'dir' => 'desc']
+                    // un en-tête garde la recherche, perd le numéro de page, et inverse le sens de la colonne triée
+                    && $data['headers']['email']['query'] === 'q=Lys&sort=email&dir=asc'
+                    && $data['headers']['name']['query'] === 'q=Lys&sort=name&dir=asc'
+                    && $data['headers']['email']['aria'] === 'descending';
+            }));
 
         $this->controller()->index();
     }
@@ -151,7 +176,7 @@ class CustomerControllerTest extends TestCase
                 $this->callback(static function (array $data): bool {
                     return $data['q'] === '50%_off'
                         && $data['sort'] === 'name'
-                        && $data['params'] === ['q' => '50%_off', 'sort' => 'name']
+                        && $data['params'] === ['q' => '50%_off', 'sort' => 'name', 'dir' => 'asc']
                         && $data['first'] === 0
                         && $data['last'] === 0;
                 })
@@ -166,12 +191,18 @@ class CustomerControllerTest extends TestCase
     public function sortProvider(): array
     {
         return [
-            'par defaut' => [[], 'ORDER BY id ASC'],
-            'plus anciens' => [['sort' => 'created'], 'ORDER BY id ASC'],
-            'plus recents' => [['sort' => 'recent'], 'ORDER BY id DESC'],
+            'par defaut' => [[], 'ORDER BY created_at ASC, id ASC'],
+            'date de creation' => [['sort' => 'created'], 'ORDER BY created_at ASC, id ASC'],
+            'plus recents' => [['sort' => 'created', 'dir' => 'desc'], 'ORDER BY created_at DESC, id ASC'],
             'nom' => [['sort' => 'name'], 'ORDER BY name COLLATE NOCASE ASC, id ASC'],
-            'inconnu' => [['sort' => 'id; DROP TABLE customers'], 'ORDER BY id ASC'],
-            'tableau' => [['sort' => ['name']], 'ORDER BY id ASC'],
+            'nom decroissant' => [['sort' => 'name', 'dir' => 'desc'], 'ORDER BY name COLLATE NOCASE DESC, id ASC'],
+            'telephone, vides en dernier' => [['sort' => 'phone', 'dir' => 'desc'], "ORDER BY (phone IS NULL OR phone = '') ASC, phone DESC, id ASC"],
+            'email, vides en dernier' => [['sort' => 'email'], "ORDER BY (email IS NULL OR email = '') ASC, email COLLATE NOCASE ASC, id ASC"],
+            'sens invalide' => [['sort' => 'name', 'dir' => 'sideways'], 'ORDER BY name COLLATE NOCASE ASC, id ASC'],
+            'ancien tri supprime' => [['sort' => 'recent'], 'ORDER BY created_at ASC, id ASC'],
+            'inconnu' => [['sort' => 'id; DROP TABLE customers'], 'ORDER BY created_at ASC, id ASC'],
+            'colonne cachee' => [['sort' => 'deleted_at'], 'ORDER BY created_at ASC, id ASC'],
+            'tableau' => [['sort' => ['name']], 'ORDER BY created_at ASC, id ASC'],
         ];
     }
 

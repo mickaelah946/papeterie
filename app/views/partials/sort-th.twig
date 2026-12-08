@@ -1,0 +1,5 @@
+{# En-tête de colonne triable (lien). Un clic trie par cette colonne, un second clic inverse le sens.
+   Variables : col (un élément de « headers » : label, query, active, dir, next, aria), path (ex. « customers »), class (facultatif, ex. « text-right »). #}
+<th scope="col" aria-sort="{{ col.aria }}"{% if class is defined and class %} class="{{ class }}"{% endif %}>
+    <a class="sort-link{% if col.active %} is-active is-{{ col.dir }}{% endif %}" href="{{ base_url }}{{ path }}?{{ col.query }}">{{ col.label }}<span class="sr-only"> : trier par ordre {{ col.next == 'asc' ? 'croissant' : 'décroissant' }}</span><span class="sort-link__arrow" aria-hidden="true"></span></a>
+</th>

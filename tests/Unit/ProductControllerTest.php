@@ -93,12 +93,88 @@ class ProductControllerTest extends TestCase
 
         $this->app->expects($this->once())
             ->method('render')
-            ->with('products/index', [
-                'categories' => $this->categories(),
-                'products' => $products,
-                'selected' => null,
-                'total' => 6,
-            ]);
+            ->with('products/index', $this->callback(function (array $data) use ($products): bool {
+                $labels = array_column($data['sortOptions'], 'label');
+
+                return $data['categories'] === $this->categories()
+                    && $data['products'] === $products
+                    && $data['selected'] === null
+                    && $data['total'] === 6
+                    // tri par défaut : rien à garder dans les adresses, le bouton « Catégorie » est actif
+                    && $data['sortParams'] === []
+                    && $labels === ['Catégorie', 'Nom (A à Z)', 'Nom (Z à A)', 'Prix croissant', 'Prix décroissant']
+                    && $data['sortOptions'][0]['active'] === true
+                    && $data['sortOptions'][0]['query'] === ''
+                    && $data['sortOptions'][4]['query'] === 'sort=price&dir=desc'
+                    && $data['sortOptions'][4]['active'] === false;
+            }));
+
+        $this->controller()->index();
+    }
+
+    /**
+     * @return array<string, array{array<string, mixed>, string}>
+     */
+    public function productSortProvider(): array
+    {
+        return [
+            'par defaut' => [[], 'ORDER BY c.name COLLATE NOCASE ASC, p.name COLLATE NOCASE ASC, p.id ASC'],
+            'nom' => [['sort' => 'name'], 'ORDER BY p.name COLLATE NOCASE ASC, p.name COLLATE NOCASE ASC, p.id ASC'],
+            'nom decroissant' => [['sort' => 'name', 'dir' => 'desc'], 'ORDER BY p.name COLLATE NOCASE DESC, p.name COLLATE NOCASE ASC, p.id ASC'],
+            'prix croissant' => [['sort' => 'price', 'dir' => 'asc'], 'ORDER BY p.price ASC, p.name COLLATE NOCASE ASC, p.id ASC'],
+            'prix decroissant' => [['sort' => 'price', 'dir' => 'desc'], 'ORDER BY p.price DESC, p.name COLLATE NOCASE ASC, p.id ASC'],
+            'sens invalide' => [['sort' => 'price', 'dir' => 'x'], 'ORDER BY p.price ASC, p.name COLLATE NOCASE ASC, p.id ASC'],
+            'colonne cachee' => [['sort' => 'stock'], 'ORDER BY c.name COLLATE NOCASE ASC, p.name COLLATE NOCASE ASC, p.id ASC'],
+            'injection' => [['sort' => 'price; DROP TABLE products'], 'ORDER BY c.name COLLATE NOCASE ASC, p.name COLLATE NOCASE ASC, p.id ASC'],
+            'tableau' => [['sort' => ['price']], 'ORDER BY c.name COLLATE NOCASE ASC, p.name COLLATE NOCASE ASC, p.id ASC'],
+        ];
+    }
+
+    /**
+     * Seules les clés de la liste autorisée choisissent l'ordre : le texte reçu n'entre jamais dans le SQL.
+     *
+     * @dataProvider productSortProvider
+     *
+     * @param array<string, mixed> $query
+     */
+    public function testIndexSortComesFromAnAllowedList(array $query, string $expectedOrderBy): void
+    {
+        $this->get($query);
+        $this->db->expects($this->exactly(2))
+            ->method('fetchAll')
+            ->withConsecutive(
+                [$this->anything()],
+                [$this->logicalAnd($this->stringContains($expectedOrderBy), $this->logicalNot($this->stringContains('DROP'))), []]
+            )
+            ->willReturnOnConsecutiveCalls($this->categories(), []);
+
+        $this->controller()->index();
+    }
+
+    public function testSortAndCategoryStayInTheLinks(): void
+    {
+        $this->get(['category' => '2', 'sort' => 'price', 'dir' => 'desc']);
+        $this->db->expects($this->exactly(2))
+            ->method('fetchAll')
+            ->willReturnOnConsecutiveCalls($this->categories(), []);
+
+        $this->app->expects($this->once())
+            ->method('render')
+            ->with('products/index', $this->callback(static function (array $data): bool {
+                $queries = array_column($data['sortOptions'], 'query', 'label');
+                $active = array_column(array_filter($data['sortOptions'], static function (array $option): bool {
+                    return $option['active'];
+                }), 'label');
+
+                return $data['selected'] === 2
+                    // les liens des catégories gardent le tri
+                    && $data['sortParams'] === ['sort' => 'price', 'dir' => 'desc']
+                    // les boutons de tri gardent la catégorie ; celui du tri par défaut n'écrit que la catégorie
+                    && $queries['Catégorie'] === 'category=2'
+                    && $queries['Prix croissant'] === 'category=2&sort=price&dir=asc'
+                    && $queries['Prix décroissant'] === 'category=2&sort=price&dir=desc'
+                    && $active === ['Prix décroissant'];
+            }));
 
         $this->controller()->index();
     }

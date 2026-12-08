@@ -146,6 +146,23 @@ Un visiteur qui ouvre une page protégée est renvoyé vers la connexion ; une p
 
 **Modifier une commande.** On peut changer les produits et les quantités, jamais le client. Une commande livrée ou annulée est figée (page « Modification impossible »). Le total n'est pas stocké : il est recalculé à partir des lignes, à l'écran pendant la saisie et sur le serveur à l'enregistrement. Les prix ne viennent jamais du formulaire : un produit déjà dans la commande garde le prix de la commande (même si le catalogue a changé depuis), un produit ajouté prend le prix du jour.
 
+## Tri, recherche et paramètres de l'adresse
+
+Le tri, la recherche et le filtre se choisissent dans l'adresse (`?clé=valeur`). On peut donc copier le lien, recharger la page ou revenir en arrière sans perdre son choix. Tout se fait sur le serveur, sur **l'ensemble** des lignes (pas seulement la page affichée).
+
+| Page | Paramètres | Exemple |
+|---|---|---|
+| Clients | `sort` : `name`, `phone`, `email`, `created` ; `dir` : `asc` ou `desc` ; `q` : recherche ; `page` | `/customers?q=lys&sort=name&dir=desc&page=2` |
+| Commandes | `sort` : `id`, `date`, `customer`, `status`, `total` ; `dir` ; `page` | `/orders?sort=total&dir=desc` |
+| Produits | `sort` : `category`, `name`, `price` ; `dir` ; `category` : numéro de catégorie | `/products?category=2&sort=price&dir=asc` |
+
+- Dans les tableaux, on clique sur l'en-tête d'une colonne : un premier clic trie par ordre croissant, un second inverse le sens. La flèche indique la colonne triée. Sur la page des produits, ce sont les boutons « Trier par ».
+- Un changement de tri revient à la page 1, mais garde la recherche et le filtre. La pagination garde le tri et la recherche.
+- Les valeurs inconnues sont **ignorées** (jamais d'erreur) et le tri par défaut s'applique. Seules les colonnes de la liste ci-dessus sont acceptées : le texte reçu n'entre jamais dans la requête SQL (`App\Utils\Sorting`).
+- Tri par défaut : clients du plus ancien au plus récent, commandes de la plus récente à la plus ancienne, produits par catégorie puis par nom. Les téléphones et e-mails vides passent toujours en dernier.
+- Quand rien ne correspond, la page l'écrit (« Aucun client ne correspond à … ») et propose de revenir à la liste complète.
+- Le tri par nom ne tient pas compte des majuscules, mais SQLite classe les lettres accentuées après le Z (« École » vient après « Rasoa »).
+
 ## Structure du projet
 
 | Dossier ou fichier | Rôle |
@@ -155,7 +172,7 @@ Un visiteur qui ouvre une page protégée est renvoyé vers la connexion ; une p
 | `app/Controller/` | Les contrôleurs : reçoivent la requête et préparent la réponse |
 | `app/Model/` | Les modèles : accès aux tables |
 | `app/Middleware/` | Les vérifications avant une route (en-têtes de sécurité, droits) |
-| `app/Utils/` | Classes d'aide : session et connexion (`Auth`), validation des formulaires, graphiques (`ChartBuilder`), mise en forme (`Format`) |
+| `app/Utils/` | Classes d'aide : session et connexion (`Auth`), validation des formulaires, graphiques (`ChartBuilder`), mise en forme (`Format`), tri des listes (`Sorting`) |
 | `app/views/` | Les pages HTML (Twig) |
 | `public/css/app.css`, `public/js/app.js`, `public/fonts/` | Feuille de style, comportements du navigateur (lignes de commande, bouton « Envoi en cours »), polices hébergées ici |
 | `database/` | `schema.sql`, `seed.sql`, `init.php` : création de la base |

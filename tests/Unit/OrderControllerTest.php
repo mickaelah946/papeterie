@@ -111,14 +111,89 @@ class OrderControllerTest extends TestCase
 
         $this->app->expects($this->once())
             ->method('render')
-            ->with('orders/index', [
-                'orders' => [['id' => 6]],
-                'page' => 1,
-                'totalPages' => 1,
-                'total' => 2,
-                'first' => 1,
-                'last' => 1,
-            ]);
+            ->with('orders/index', $this->callback(static function (array $data): bool {
+                return $data['orders'] === [['id' => 6]]
+                    && $data['page'] === 1
+                    && $data['totalPages'] === 1
+                    && $data['total'] === 2
+                    && $data['first'] === 1
+                    && $data['last'] === 1
+                    // tri par défaut : les plus récentes d'abord, rien à garder dans les adresses
+                    && $data['sort'] === 'id'
+                    && $data['dir'] === 'desc'
+                    && $data['params'] === []
+                    && array_keys($data['headers']) === ['id', 'date', 'customer', 'status', 'total']
+                    && $data['headers']['id']['aria'] === 'descending'
+                    && $data['headers']['id']['query'] === 'sort=id&dir=asc'
+                    && $data['headers']['total']['query'] === 'sort=total&dir=asc';
+            }));
+
+        $this->controller()->index();
+    }
+
+    /**
+     * @return array<string, array{array<string, mixed>, string}>
+     */
+    public function orderSortProvider(): array
+    {
+        return [
+            'par defaut' => [[], 'ORDER BY o.id DESC'],
+            'total decroissant' => [['sort' => 'total', 'dir' => 'desc'], 'ORDER BY total DESC, o.id DESC'],
+            'total croissant' => [['sort' => 'total'], 'ORDER BY total ASC, o.id DESC'],
+            'client' => [['sort' => 'customer'], 'ORDER BY c.name COLLATE NOCASE ASC, o.id DESC'],
+            'date' => [['sort' => 'date', 'dir' => 'asc'], 'ORDER BY o.created_at ASC, o.id DESC'],
+            'statut' => [['sort' => 'status'], 'ORDER BY o.status ASC, o.id DESC'],
+            'numero croissant' => [['sort' => 'id', 'dir' => 'asc'], 'ORDER BY o.id ASC'],
+            'sens invalide' => [['sort' => 'total', 'dir' => 'x'], 'ORDER BY total ASC, o.id DESC'],
+            'colonne inconnue' => [['sort' => 'user_id; DROP TABLE orders'], 'ORDER BY o.id DESC'],
+            'colonne cachee' => [['sort' => 'user_id'], 'ORDER BY o.id DESC'],
+            'tableau' => [['sort' => ['total']], 'ORDER BY o.id DESC'],
+        ];
+    }
+
+    /**
+     * Seules les clés de la liste autorisée choisissent l'ordre, et le tri ne retire pas le filtre « mes commandes ».
+     *
+     * @dataProvider orderSortProvider
+     *
+     * @param array<string, mixed> $query
+     */
+    public function testIndexSortComesFromAnAllowedListAndKeepsTheUserFilter(array $query, string $expectedOrderBy): void
+    {
+        $this->auth->login(3, 'Employe Test', 'utilisateur');
+        $this->request($query);
+        $this->db->method('fetchField')->willReturn('4');
+        $this->db->expects($this->once())
+            ->method('fetchAll')
+            ->with(
+                $this->logicalAnd(
+                    $this->stringContains($expectedOrderBy),
+                    $this->stringContains('WHERE o.user_id = ?'),
+                    $this->logicalNot($this->stringContains('DROP'))
+                ),
+                [3, 10, 0]
+            )
+            ->willReturn([]);
+
+        $this->controller()->index();
+    }
+
+    public function testIndexPaginationKeepsTheSort(): void
+    {
+        $this->auth->login(2, 'Gestionnaire Test', 'gestionnaire');
+        $this->request(['sort' => 'total', 'dir' => 'desc', 'page' => '2']);
+        $this->db->method('fetchField')->willReturn('25');
+        $this->db->method('fetchAll')->willReturn([]);
+
+        $this->app->expects($this->once())
+            ->method('render')
+            ->with('orders/index', $this->callback(static function (array $data): bool {
+                return $data['page'] === 2
+                    && $data['params'] === ['sort' => 'total', 'dir' => 'desc']
+                    && $data['headers']['total']['query'] === 'sort=total&dir=asc'
+                    && $data['headers']['total']['aria'] === 'descending'
+                    && $data['headers']['id']['aria'] === 'none';
+            }));
 
         $this->controller()->index();
     }

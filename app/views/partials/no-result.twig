@@ -1,0 +1,5 @@
+{# Aucun résultat pour la recherche ou le filtre demandé, avec le moyen de revenir à la liste complète.
+   Variables : message (texte), reset_url (adresse de la liste sans recherche ni filtre), reset_label (texte du lien). #}
+<div class="card">
+    <p class="mb-0">{{ message }} <a href="{{ reset_url }}">{{ reset_label }}</a></p>
+</div>

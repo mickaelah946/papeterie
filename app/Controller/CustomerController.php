@@ -9,6 +9,7 @@ use App\Utils\CsrfGuard;
 use App\Utils\CustomerValidator;
 use App\Utils\Flash;
 use App\Utils\Pagination;
+use App\Utils\Sorting;
 use flight\database\SimplePdo;
 use flight\Engine;
 use flight\util\Collection;
@@ -22,14 +23,19 @@ class CustomerController
     private const PER_PAGE = 3;
 
     /**
-     * Tris proposés : clé du formulaire => [libellé affiché, ORDER BY].
-     * Seules ces clés sont acceptées : le texte envoyé par le navigateur n'entre jamais dans la requête SQL.
+     * Colonnes triables (?sort=name&dir=desc). Seules ces clés sont acceptées : le texte envoyé par
+     * le navigateur n'entre jamais dans la requête SQL (voir Sorting). Téléphone et e-mail vides passent en dernier.
      */
     private const SORTS = [
-        'created' => ['Plus anciens d\'abord', 'id ASC'],
-        'recent' => ['Plus récents d\'abord', 'id DESC'],
-        'name' => ['Nom (A à Z)', 'name COLLATE NOCASE ASC, id ASC'],
+        'name' => ['label' => 'Nom', 'sql' => 'name COLLATE NOCASE'],
+        'phone' => ['label' => 'Téléphone', 'sql' => 'phone', 'empty_last' => 'phone'],
+        'email' => ['label' => 'E-mail', 'sql' => 'email COLLATE NOCASE', 'empty_last' => 'email'],
+        'created' => ['label' => 'Créé le', 'sql' => 'created_at'],
     ];
+
+    /** Tri par défaut : les plus anciens d'abord (ordre de création). */
+    private const DEFAULT_SORT = 'created';
+    private const DEFAULT_DIR = Sorting::ASC;
 
     /** @var Engine<object> */
     private $app;
@@ -62,9 +68,9 @@ class CustomerController
     {
         $query = $this->app->request()->query->getData();
 
-        // Recherche (?q=) et tri (?sort=) : le tri vient d'une liste autorisée, la recherche est un paramètre lié.
+        // Recherche (?q=) et tri (?sort=&dir=) : le tri vient d'une liste autorisée, la recherche est un paramètre lié.
         $q = isset($query['q']) && is_string($query['q']) ? mb_substr(trim($query['q']), 0, 100) : '';
-        $sort = isset($query['sort']) && is_string($query['sort']) && isset(self::SORTS[$query['sort']]) ? $query['sort'] : 'created';
+        $order = Sorting::resolve($query['sort'] ?? null, $query['dir'] ?? null, self::SORTS, self::DEFAULT_SORT, self::DEFAULT_DIR, 'id ASC');
 
         // Les clients supprimés (deleted_at rempli) ne sont ni comptés ni affichés.
         $where = 'deleted_at IS NULL';
@@ -83,24 +89,13 @@ class CustomerController
             'SELECT id, name, phone, email, created_at
              FROM customers
              WHERE ' . $where . '
-             ORDER BY ' . self::SORTS[$sort][1] . '
+             ORDER BY ' . $order['orderBy'] . '
              LIMIT ? OFFSET ?',
             array_merge($params, [self::PER_PAGE, $paging['offset']])
         );
 
-        // Paramètres à garder dans les liens de la pagination.
-        $keep = [];
-        if ($q !== '') {
-            $keep['q'] = $q;
-        }
-        if ($sort !== 'created') {
-            $keep['sort'] = $sort;
-        }
-
-        $sorts = [];
-        foreach (self::SORTS as $key => $definition) {
-            $sorts[$key] = $definition[0];
-        }
+        // Paramètres qui restent dans l'adresse : la recherche, puis le tri s'il n'est pas celui par défaut.
+        $search = $q !== '' ? ['q' => $q] : [];
 
         $this->app->render('customers/index', [
             'customers' => $customers,
@@ -110,9 +105,11 @@ class CustomerController
             'first' => $total === 0 ? 0 : $paging['offset'] + 1,
             'last' => $paging['offset'] + count($customers),
             'q' => $q,
-            'sort' => $sort,
-            'sorts' => $sorts,
-            'params' => $keep,
+            'sort' => $order['sort'],
+            'dir' => $order['dir'],
+            'headers' => Sorting::headers(self::SORTS, $order['sort'], $order['dir'], $search),
+            'sortParams' => $order['params'],
+            'params' => $search + $order['params'],
         ]);
     }
 

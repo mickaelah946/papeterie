@@ -26,22 +26,18 @@
             <input id="q" name="q" type="search" maxlength="100" placeholder="Nom, e-mail ou téléphone" value="{{ q }}">
         </div>
     </div>
-    <div class="field">
-        <label for="sort">Trier par</label>
-        <select id="sort" name="sort">
-            {% for key, label in sorts %}
-                <option value="{{ key }}"{% if key == sort %} selected{% endif %}>{{ label }}</option>
-            {% endfor %}
-        </select>
-    </div>
+    {# Le tri en cours reste en place quand on lance une recherche. #}
+    {% for name, value in sortParams %}
+        <input type="hidden" name="{{ name }}" value="{{ value }}">
+    {% endfor %}
     <button type="submit" class="btn btn--secondary">Rechercher</button>
 </form>
 
 {% if customers is empty %}
-    <div class="card">
-        {% if q != '' %}
-            <p class="mb-0">Aucun client ne correspond à « {{ q }} ». <a href="{{ base_url }}customers">Effacer la recherche</a></p>
-        {% else %}
+    {% if q != '' %}
+        {% include 'partials/no-result.twig' with {message: 'Aucun client ne correspond à « ' ~ q ~ ' ».', reset_url: base_url ~ 'customers', reset_label: 'Effacer la recherche'} %}
+    {% else %}
+        <div class="card">
             <div class="empty">
                 <div class="notebook notebook--strip" aria-hidden="true"></div>
                 <div class="empty__body">
@@ -54,18 +50,18 @@
                     {% endif %}
                 </div>
             </div>
-        {% endif %}
-    </div>
+        </div>
+    {% endif %}
 {% else %}
     <div class="card card--flush">
         <div class="table-wrap">
             <table class="table">
                 <thead>
                     <tr>
-                        <th scope="col">Nom</th>
-                        <th scope="col">Téléphone</th>
-                        <th scope="col">E-mail</th>
-                        <th scope="col">Créé le</th>
+                        {% include 'partials/sort-th.twig' with {col: headers.name, path: 'customers'} %}
+                        {% include 'partials/sort-th.twig' with {col: headers.phone, path: 'customers'} %}
+                        {% include 'partials/sort-th.twig' with {col: headers.email, path: 'customers'} %}
+                        {% include 'partials/sort-th.twig' with {col: headers.created, path: 'customers'} %}
                         {% if can_edit %}<th scope="col" class="text-right">Actions</th>{% endif %}
                     </tr>
                 </thead>
