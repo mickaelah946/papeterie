@@ -175,6 +175,15 @@ Le tri, la recherche et le filtre se choisissent dans l'adresse (`?clé=valeur`)
 - Quand rien ne correspond, la page l'écrit (« Aucun client ne correspond à … ») et propose de revenir à la liste complète.
 - Le tri par nom ne tient pas compte des majuscules, mais SQLite classe les lettres accentuées après le Z (« École » vient après « Rasoa »).
 
+## Test avec beaucoup de données
+
+`php database/test-volume.php 100000` crée une base à part (`app/log/test-volume.sqlite`, ignorée par Git, `database.sqlite` n'est jamais touchée) avec 100 000 commandes, leurs lignes et 2 000 clients. Le script chronomètre ensuite la page `/orders` : compter les résultats, puis lire une page de 10 commandes, avec plusieurs tris, filtres et recherches (chaque mesure est répétée 5 fois, on garde la plus courte). Il mesure deux fois : avec les index du schéma, puis avec deux index de plus (`orders(status)` et `orders(created_at)`).
+
+- Compter les résultats d'un filtre prenait de l'ordre de 85 ms avec 100 000 commandes, à cause de la jointure avec les clients. Elle n'est plus faite que pour la recherche par nom : le même calcul prend de l'ordre de 4 ms.
+- Les tris par total, par client ou par date et la dernière page restent les cas les plus lents : tout le tableau doit être trié avant d'en afficher dix lignes. La durée augmente à peu près comme le nombre de commandes.
+- Les deux index de plus accélèrent certains filtres (dates, statut) mais en ralentissent d'autres (statut avec dates et recherche) : ils ne sont pas dans `schema.sql`.
+- Les durées dépendent de l'ordinateur : lancer le script sur le vôtre pour avoir vos chiffres.
+
 ## Structure du projet
 
 | Dossier ou fichier | Rôle |

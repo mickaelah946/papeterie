@@ -109,10 +109,10 @@ class OrderController
         $where = $conditions === [] ? '' : 'WHERE ' . implode(' AND ', $conditions);
 
         // Le nombre de commandes tient compte des filtres : la pagination et « n sur N » sont justes.
-        $total = (int) $this->db->fetchField(
-            'SELECT COUNT(*) FROM orders o JOIN customers c ON c.id = o.customer_id ' . $where,
-            $params
-        );
+        // Le client n'est joint que pour la recherche par nom : sans elle, compter sans jointure est bien plus rapide
+        // quand il y a beaucoup de commandes (mesuré avec database/test-volume.php).
+        $join = $filter['q'] !== '' ? ' JOIN customers c ON c.id = o.customer_id' : '';
+        $total = (int) $this->db->fetchField('SELECT COUNT(*) FROM orders o' . $join . ' ' . $where, $params);
         $paging = Pagination::resolve($query['page'] ?? null, $total, self::PER_PAGE);
 
         // Tri par colonne (?sort=total&dir=desc) : la clé reçue est cherchée dans la liste autorisée, jamais collée dans le SQL.
