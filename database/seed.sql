@@ -17,15 +17,15 @@ INSERT INTO categories (id, name) VALUES
  (3, 'Papier'),
  (4, 'Fournitures de bureau');
 
-INSERT INTO products (id, category_id, name, price, created_at, deleted_at) VALUES
- (1, 1, 'Cahier 96 pages',        1500,  '2026-12-01T09:00:00Z', NULL),
- (2, 1, 'Cahier 200 pages',       3000,  '2026-12-01T09:00:00Z', NULL),
- (3, 2, 'Stylo bleu',              500,  '2026-12-01T09:00:00Z', NULL),
- (4, 2, 'Stylo noir',              500,  '2026-12-01T09:00:00Z', NULL),
- (5, 2, 'Crayon HB',               300,  '2026-12-01T09:00:00Z', NULL),
- (6, 3, 'Ramette papier A4',     18000,  '2026-12-01T09:00:00Z', NULL),
- (7, 4, 'Agrafeuse',              8000,  '2026-12-01T09:00:00Z', NULL),
- (8, 4, 'Classeur à levier',      3500,  '2026-12-01T09:00:00Z', '2026-12-05T10:00:00Z');
+INSERT INTO products (id, category_id, name, price, stock, created_at, deleted_at) VALUES
+ (1, 1, 'Cahier 96 pages',        1500, 120,  '2026-12-01T09:00:00Z', NULL),
+ (2, 1, 'Cahier 200 pages',       3000,  80,  '2026-12-01T09:00:00Z', NULL),
+ (3, 2, 'Stylo bleu',              500, 300,  '2026-12-01T09:00:00Z', NULL),
+ (4, 2, 'Stylo noir',              500, 250,  '2026-12-01T09:00:00Z', NULL),
+ (5, 2, 'Crayon HB',               300, 200,  '2026-12-01T09:00:00Z', NULL),
+ (6, 3, 'Ramette papier A4',     18000,  40,  '2026-12-01T09:00:00Z', NULL),
+ (7, 4, 'Agrafeuse',              8000,  12,  '2026-12-01T09:00:00Z', NULL),
+ (8, 4, 'Classeur à levier',      3500,   0,  '2026-12-01T09:00:00Z', '2026-12-05T10:00:00Z');
 
 INSERT INTO customers (id, name, phone, email, address, created_at, deleted_at) VALUES
  (1, 'École Les Lys',        '034 00 000 01', 'contact@leslys.test',   'Analakely, Antananarivo',  '2026-12-01T09:30:00Z', NULL),
