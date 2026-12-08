@@ -63,7 +63,7 @@ class DashboardControllerTest extends TestCase
     {
         $this->db->method('fetchAll')->willReturnCallback(static function (string $sql): array {
             if (strpos($sql, 'GROUP BY status') !== false) {
-                return [['status' => 'annulee', 'n' => 1], ['status' => 'en_cours', 'n' => 3], ['status' => 'livree', 'n' => 2]];
+                return [['status' => 'annulee', 'n' => 1], ['status' => 'brouillon', 'n' => 2], ['status' => 'validee', 'n' => 1], ['status' => 'livree', 'n' => 2]];
             }
             if (strpos($sql, 'GROUP BY day') !== false) {
                 return [
@@ -116,7 +116,7 @@ class DashboardControllerTest extends TestCase
                 $this->callback(static function (array $data): bool {
                     return $data['revenue'] === 131000
                         && $data['orders_total'] === 6
-                        && $data['statuses'] === ['en_cours' => 3, 'livree' => 2, 'annulee' => 1]
+                        && $data['statuses'] === ['brouillon' => 2, 'validee' => 1, 'livree' => 2, 'annulee' => 1]
                         && $data['customers_total'] === 4;
                 })
             );

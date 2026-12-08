@@ -125,9 +125,11 @@ code { background: #EEF0F4; padding: 1px 6px; border-radius: 4px; font-size: 0.9
 .badge--tag { background: var(--bg); color: #4A5265; font-weight: 500; }
 .status { display: inline-flex; align-items: center; gap: 6px; min-height: 26px; padding: 0 10px; border-radius: 999px; font-size: 0.8125rem; font-weight: 600; white-space: nowrap; }
 .status svg { flex: none; }
-.status--en_cours { background: var(--warn-bg); color: var(--warn-text); }
+.status--brouillon { background: var(--warn-bg); color: var(--warn-text); }
+.status--validee { background: var(--accent-soft); color: var(--accent-dark); }
 .status--livree { background: var(--ok-bg); color: var(--ok-text); }
 .status--annulee { background: #EEF0F4; color: #4A5265; }
+.status-form { margin-top: 10px; }
 
 /* ---------- Mise en page ---------- */
 .page { max-width: 1200px; margin: 0 auto; padding: 32px; }

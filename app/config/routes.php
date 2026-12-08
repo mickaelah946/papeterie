@@ -41,7 +41,7 @@ $router->group('', function (Router $router) use ($config) {
         $router->get('/products/@id:[0-9]+', [ProductController::class, 'show']);
 
         // Voir les clients, voir, créer et modifier des commandes, et gérer son profil : utilisateur, gestionnaire et administrateur (il faut être connecté).
-        // Un utilisateur ne voit et ne modifie que les commandes qu'il a saisies ; seule une commande « en cours » se modifie
+        // Un utilisateur ne voit et ne modifie que les commandes qu'il a saisies ; seule une commande « brouillon » se modifie
         // (vérifié dans OrderController).
         $router->group('', function (Router $router) {
             $router->get('/customers', [CustomerController::class, 'index']);
@@ -65,7 +65,8 @@ $router->group('', function (Router $router) use ($config) {
             $router->post('/accounts/@id:[0-9]+/role', [AccountController::class, 'updateRole']);
         }, [AdminMiddleware::class]);
 
-        // Créer, modifier, supprimer un client, créer ou modifier un produit, et voir le tableau de bord : gestionnaire et administrateur seulement.
+        // Créer, modifier, supprimer un client, créer ou modifier un produit, changer le statut d'une commande (valider, livrer, annuler)
+        // et voir le tableau de bord : gestionnaire et administrateur seulement.
         $router->group('', function (Router $router) {
             $router->get('/dashboard', [DashboardController::class, 'index']);
 
@@ -80,6 +81,8 @@ $router->group('', function (Router $router) use ($config) {
             $router->post('/products', [ProductController::class, 'store']);
             $router->get('/products/@id:[0-9]+/edit', [ProductController::class, 'edit']);
             $router->post('/products/@id:[0-9]+', [ProductController::class, 'update']);
+
+            $router->post('/orders/@id:[0-9]+/status', [OrderController::class, 'changeStatus']);
         }, [ManagerMiddleware::class]);
 
         $router->get('/posts', [PostController::class, 'index']);

@@ -8,6 +8,7 @@ use App\Utils\Auth;
 use App\Utils\CsrfGuard;
 use App\Utils\Flash;
 use App\Utils\Format;
+use App\Utils\OrderStatus;
 use App\Utils\OrderValidator;
 use App\Utils\Pagination;
 use App\Utils\Sorting;
@@ -16,11 +17,13 @@ use flight\Engine;
 use flight\util\Collection;
 
 /**
- * Commandes : liste, fiche, création et modification des lignes.
+ * Commandes : liste, fiche, création, modification des lignes et changement de statut.
  *
  * Un « utilisateur » ne voit que les commandes qu'il a saisies ; le gestionnaire et l'administrateur voient tout.
  * Une commande d'un autre est traitée comme introuvable (404), pas comme interdite : on ne révèle pas qu'elle existe.
- * Les mêmes personnes peuvent modifier les lignes d'une commande, tant qu'elle est « en cours ».
+ * Les mêmes personnes peuvent modifier les lignes d'une commande, tant qu'elle est un « brouillon ».
+ * Seuls le gestionnaire et l'administrateur changent le statut (validation, livraison, annulation) : la route est
+ * dans le groupe ManagerMiddleware, et les changements permis sont dans OrderStatus.
  *
  * @phpstan-type Catalog array{
  *     customers: list<array{id: int, name: string}>,
@@ -31,8 +34,8 @@ use flight\util\Collection;
  */
 class OrderController
 {
-    /** Seul statut qui permet de modifier les lignes d'une commande (une commande livrée ou annulée est figée). */
-    private const EDITABLE_STATUS = 'en_cours';
+    /** Message quand le jeton CSRF du formulaire n'est plus valable. */
+    private const EXPIRED_FORM = 'Le formulaire a expiré. Veuillez le renvoyer.';
 
     /** Nombre de commandes affichées par page. */
     private const PER_PAGE = 10;
@@ -150,34 +153,78 @@ class OrderController
             return;
         }
 
-        $lines = $this->db->fetchAll(
-            'SELECT p.name AS product_name, l.quantity, l.unit_price, l.quantity * l.unit_price AS line_total
-             FROM order_lines l
-             JOIN products p ON p.id = l.product_id
-             WHERE l.order_id = ?
-             ORDER BY l.id',
-            [(int) $order['id']]
-        );
+        $this->renderShow($order, $user, null);
+    }
 
-        $total = 0;
-        foreach ($lines as $line) {
-            $total += (int) $line['line_total'];
+    /**
+     * Change le statut d'une commande (valider, livrer, annuler). Réservé au gestionnaire et à l'administrateur
+     * par le groupe de routes ; ici : jeton CSRF, statut connu, changement permis, puis écriture.
+     *
+     * @param string|int $id
+     */
+    public function changeStatus($id): void
+    {
+        $user = $this->auth->user();
+        if ($user === null) {
+            $this->app->redirect('/login');
+
+            return;
         }
 
-        $this->app->render('orders/show', [
-            'order' => [
-                'id' => (int) $order['id'],
-                'status' => (string) $order['status'],
-                'editable' => (string) $order['status'] === self::EDITABLE_STATUS,
-                'created_at' => (string) $order['created_at'],
-                'customer_id' => (int) $order['customer_id'],
-                'customer_name' => (string) $order['customer_name'],
-                'customer_deleted' => (int) $order['customer_deleted'] === 1,
-                'user_name' => (string) $order['user_name'],
-                'total' => $total,
-            ],
-            'lines' => $lines,
-        ]);
+        $order = $this->loadOrder((int) $id, $user);
+        if ($order === null) {
+            $this->app->notFound();
+
+            return;
+        }
+
+        // Le groupe de routes refuse déjà l'utilisateur ; ce contrôle protège aussi si la route est un jour mal placée.
+        if ($user['role'] === Auth::ROLE_USER) {
+            $this->renderShow($order, $user, 'Seuls le gestionnaire et l\'administrateur changent le statut d\'une commande.', 403);
+
+            return;
+        }
+
+        $input = $this->app->request()->data->getData();
+        if (!$this->csrf->isValid($input['csrf_token'] ?? null)) {
+            $this->renderShow($order, $user, self::EXPIRED_FORM, 403);
+
+            return;
+        }
+
+        $from = (string) $order['status'];
+        $to = isset($input['status']) && is_string($input['status']) ? $input['status'] : '';
+        if (!OrderStatus::isKnown($to)) {
+            $this->renderShow($order, $user, 'Statut inconnu.', 422);
+
+            return;
+        }
+        if (!OrderStatus::canChange($from, $to)) {
+            $this->renderShow(
+                $order,
+                $user,
+                'Une commande « ' . mb_strtolower(OrderStatus::label($from)) . ' » ne peut pas passer à « ' . mb_strtolower(OrderStatus::label($to)) . ' ».',
+                422
+            );
+
+            return;
+        }
+
+        $orderId = (int) $order['id'];
+        // L'ancien statut fait partie de la condition : si quelqu'un a changé la commande entre-temps, rien n'est écrit.
+        if ($this->db->update('orders', ['status' => $to], 'id = ? AND status = ?', [$orderId, $from]) === 0) {
+            $this->renderShow(
+                $this->loadOrder($orderId, $user) ?? $order,
+                $user,
+                'Cette commande vient d\'être modifiée par quelqu\'un d\'autre. Vérifiez son statut, puis recommencez.',
+                409
+            );
+
+            return;
+        }
+
+        $this->flash->set('La commande n°' . $orderId . ' est maintenant « ' . mb_strtolower(OrderStatus::label($to)) . ' ».');
+        $this->app->redirect('/orders/' . $orderId);
     }
 
     /**
@@ -230,7 +277,7 @@ class OrderController
             $newId = (int) $db->insert('orders', [
                 'customer_id' => $customerId,
                 'user_id' => $user['id'],
-                'status' => 'en_cours',
+                'status' => OrderStatus::DRAFT,
             ]);
 
             $rows = [];
@@ -271,7 +318,7 @@ class OrderController
 
             return;
         }
-        if ((string) $order['status'] !== self::EDITABLE_STATUS) {
+        if (!OrderStatus::isEditable((string) $order['status'])) {
             $this->renderLocked((int) $order['id'], (string) $order['status']);
 
             return;
@@ -314,7 +361,7 @@ class OrderController
 
             return;
         }
-        if ((string) $order['status'] !== self::EDITABLE_STATUS) {
+        if (!OrderStatus::isEditable((string) $order['status'])) {
             $this->renderLocked((int) $order['id'], (string) $order['status']);
 
             return;
@@ -346,8 +393,8 @@ class OrderController
         $lines = $result['lines'];
         $saved = $this->db->transaction(function (SimplePdo $db) use ($orderId, $lines): bool {
             // Cette instruction prend le verrou d'écriture et vérifie le statut en même temps : si la commande vient
-            // d'être livrée ou annulée par quelqu'un d'autre, aucune ligne n'est touchée.
-            if ($db->update('orders', ['status' => self::EDITABLE_STATUS], 'id = ? AND status = ?', [$orderId, self::EDITABLE_STATUS]) === 0) {
+            // d'être validée, livrée ou annulée par quelqu'un d'autre, aucune ligne n'est touchée.
+            if ($db->update('orders', ['status' => OrderStatus::DRAFT], 'id = ? AND status = ?', [$orderId, OrderStatus::DRAFT]) === 0) {
                 return false;
             }
 
@@ -511,7 +558,60 @@ class OrderController
     }
 
     /**
-     * Page « modification impossible » : la commande n'est plus « en cours ».
+     * La fiche d'une commande : lignes, total, et (pour le gestionnaire et l'administrateur) les boutons de changement
+     * de statut permis depuis le statut actuel. Un « utilisateur » n'a jamais ces boutons.
+     *
+     * @param array<string, mixed> $order
+     * @param array{id: int, name: string, role: string} $user
+     */
+    private function renderShow(array $order, array $user, ?string $error, int $status = 200): void
+    {
+        if ($status !== 200) {
+            $this->app->response()->status($status);
+        }
+
+        $lines = $this->db->fetchAll(
+            'SELECT p.name AS product_name, l.quantity, l.unit_price, l.quantity * l.unit_price AS line_total
+             FROM order_lines l
+             JOIN products p ON p.id = l.product_id
+             WHERE l.order_id = ?
+             ORDER BY l.id',
+            [(int) $order['id']]
+        );
+
+        $total = 0;
+        foreach ($lines as $line) {
+            $total += (int) $line['line_total'];
+        }
+
+        $transitions = [];
+        if ($user['role'] !== Auth::ROLE_USER) {
+            foreach (OrderStatus::next((string) $order['status']) as $to) {
+                $transitions[] = ['status' => $to, 'label' => OrderStatus::actionLabel($to)];
+            }
+        }
+
+        $this->app->render('orders/show', [
+            'order' => [
+                'id' => (int) $order['id'],
+                'status' => (string) $order['status'],
+                'editable' => OrderStatus::isEditable((string) $order['status']),
+                'created_at' => (string) $order['created_at'],
+                'customer_id' => (int) $order['customer_id'],
+                'customer_name' => (string) $order['customer_name'],
+                'customer_deleted' => (int) $order['customer_deleted'] === 1,
+                'user_name' => (string) $order['user_name'],
+                'total' => $total,
+            ],
+            'lines' => $lines,
+            'transitions' => $transitions,
+            'error' => $error,
+            'csrf_token' => $transitions === [] ? null : $this->csrf->token(),
+        ]);
+    }
+
+    /**
+     * Page « modification impossible » : la commande n'est plus un brouillon.
      */
     private function renderLocked(int $orderId, string $status): void
     {

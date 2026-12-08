@@ -66,9 +66,11 @@ class FormatTest extends TestCase
 
     public function testStatusLabels(): void
     {
-        $this->assertSame('En cours', Format::statusLabel('en_cours'));
+        $this->assertSame('Brouillon', Format::statusLabel('brouillon'));
+        $this->assertSame('Validée', Format::statusLabel('validee'));
         $this->assertSame('Livrée', Format::statusLabel('livree'));
         $this->assertSame('Annulée', Format::statusLabel('annulee'));
+        $this->assertSame('', Format::statusLabel('en_cours'));
         $this->assertSame('', Format::statusLabel('autre'));
         $this->assertSame('', Format::statusLabel(null));
     }
