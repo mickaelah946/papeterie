@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit;
 
 use App\Utils\CustomerValidator;
+use App\Utils\OrderFilter;
 use App\Utils\OrderValidator;
 use PHPUnit\Framework\TestCase;
 
@@ -88,6 +89,17 @@ class RulesDocumentTest extends TestCase
         $this->assertAllInDocument($messages);
     }
 
+    public function testEveryOrderFilterMessageIsInTheDocument(): void
+    {
+        $messages = [];
+        foreach ([['from' => 'abc'], ['from' => '2026-12-08', 'to' => '2026-12-01']] as $query) {
+            $messages[] = (string) OrderFilter::resolve($query)['error'];
+        }
+
+        $this->assertCount(2, array_unique($messages), 'Un message a été ajouté ou retiré : mettre à jour ce test et le document.');
+        $this->assertAllInDocument($messages);
+    }
+
     /**
      * Messages écrits directement dans les contrôleurs et les vues : chacun doit être à la fois dans le code et dans le document.
      *
@@ -140,6 +152,7 @@ class RulesDocumentTest extends TestCase
             OrderValidator::MAX_LINES . ' lignes au plus',
             'de 1 à ' . OrderValidator::MAX_QUANTITY,
             OrderValidator::MAX_QUANTITY . ' au plus',
+            OrderFilter::SEARCH_MAX . ' caractères au plus',
         ];
 
         foreach ($expected as $text) {

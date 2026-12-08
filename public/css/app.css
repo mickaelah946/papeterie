@@ -243,6 +243,8 @@ code { background: #EEF0F4; padding: 1px 6px; border-radius: 4px; font-size: 0.9
 .toolbar .field { margin: 0; }
 .toolbar .field--grow { flex: 1 1 280px; max-width: 420px; }
 .toolbar select, .toolbar input { min-height: 44px; }
+.toolbar .field--status select { width: auto; min-width: 170px; }
+.toolbar .field--date input { width: 160px; }
 .search { position: relative; }
 .search svg { position: absolute; left: 12px; top: 13px; color: var(--muted); pointer-events: none; }
 .search input { padding-left: 38px; }

@@ -8,6 +8,7 @@ use App\Utils\Auth;
 use App\Utils\CsrfGuard;
 use App\Utils\Flash;
 use App\Utils\Format;
+use App\Utils\OrderFilter;
 use App\Utils\OrderStatus;
 use App\Utils\OrderValidator;
 use App\Utils\Pagination;
@@ -91,16 +92,27 @@ class OrderController
             return;
         }
 
-        // Un utilisateur ne voit que ses propres commandes.
-        $where = '';
+        $query = $this->app->request()->query->getData();
+
+        // Filtres (?q=&status=&from=&to=) : contrôlés dans OrderFilter, les valeurs sont des paramètres liés.
+        $filter = OrderFilter::resolve($query);
+
+        // Un utilisateur ne voit que ses propres commandes, quels que soient les filtres.
+        $conditions = [];
         $params = [];
         if ($user['role'] === Auth::ROLE_USER) {
-            $where = 'WHERE o.user_id = ?';
+            $conditions[] = 'o.user_id = ?';
             $params[] = $user['id'];
         }
+        $conditions = array_merge($conditions, $filter['where']);
+        $params = array_merge($params, $filter['bindings']);
+        $where = $conditions === [] ? '' : 'WHERE ' . implode(' AND ', $conditions);
 
-        $total = (int) $this->db->fetchField('SELECT COUNT(*) FROM orders o ' . $where, $params);
-        $query = $this->app->request()->query->getData();
+        // Le nombre de commandes tient compte des filtres : la pagination et « n sur N » sont justes.
+        $total = (int) $this->db->fetchField(
+            'SELECT COUNT(*) FROM orders o JOIN customers c ON c.id = o.customer_id ' . $where,
+            $params
+        );
         $paging = Pagination::resolve($query['page'] ?? null, $total, self::PER_PAGE);
 
         // Tri par colonne (?sort=total&dir=desc) : la clé reçue est cherchée dans la liste autorisée, jamais collée dans le SQL.
@@ -120,6 +132,11 @@ class OrderController
             array_merge($params, [self::PER_PAGE, $paging['offset']])
         );
 
+        $statuses = [];
+        foreach (OrderStatus::all() as $status) {
+            $statuses[] = ['value' => $status, 'label' => OrderStatus::label($status)];
+        }
+
         $this->app->render('orders/index', [
             'orders' => $orders,
             'page' => $paging['page'],
@@ -129,8 +146,12 @@ class OrderController
             'last' => $paging['offset'] + count($orders),
             'sort' => $order['sort'],
             'dir' => $order['dir'],
-            'headers' => Sorting::headers(self::SORTS, $order['sort'], $order['dir'], []),
-            'params' => $order['params'],
+            'filter' => $filter,
+            'statuses' => $statuses,
+            // Le tri garde les filtres (et revient à la page 1) ; la pagination garde les filtres et le tri.
+            'headers' => Sorting::headers(self::SORTS, $order['sort'], $order['dir'], $filter['params']),
+            'sortParams' => $order['params'],
+            'params' => $filter['params'] + $order['params'],
         ]);
     }
 

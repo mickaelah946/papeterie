@@ -9,6 +9,7 @@ use App\Utils\Auth;
 use App\Utils\CsrfGuard;
 use App\Utils\Flash;
 use App\Utils\Format;
+use App\Utils\OrderFilter;
 use flight\database\SimplePdo;
 use flight\Engine;
 use flight\net\Request;
@@ -193,6 +194,137 @@ class OrderControllerTest extends TestCase
                     && $data['headers']['total']['query'] === 'sort=total&dir=asc'
                     && $data['headers']['total']['aria'] === 'descending'
                     && $data['headers']['id']['aria'] === 'none';
+            }));
+
+        $this->controller()->index();
+    }
+
+    public function testIndexFiltersAreBoundParametersAndKeepTheUserRestriction(): void
+    {
+        $this->auth->login(3, 'Employe Test', 'utilisateur');
+        $this->request(['q' => 'Lys', 'status' => 'en_cours', 'from' => '2026-12-01', 'to' => '2026-12-31']);
+        $bound = [3, '%Lys%', 'en_cours', '2026-12-01T00:00:00Z', '2026-12-31T23:59:59Z'];
+
+        // Le même WHERE sert à compter et à lister : le filtre « mes commandes » reste en premier.
+        $conditions = $this->logicalAnd(
+            $this->stringContains('WHERE o.user_id = ? AND c.name LIKE ? ESCAPE'),
+            $this->stringContains('AND o.status = ? AND o.created_at >= ? AND o.created_at <= ?'),
+            $this->logicalNot($this->stringContains('Lys')),
+            $this->logicalNot($this->stringContains('en_cours')),
+            $this->logicalNot($this->stringContains('2026'))
+        );
+        $this->db->expects($this->once())->method('fetchField')->with($conditions, $bound)->willReturn('1');
+        $this->db->expects($this->once())->method('fetchAll')->with($conditions, array_merge($bound, [10, 0]))->willReturn([]);
+
+        $this->controller()->index();
+    }
+
+    public function testIndexFiltersOfAManagerHaveNoUserCondition(): void
+    {
+        $this->auth->login(2, 'Gestionnaire Test', 'gestionnaire');
+        $this->request(['status' => 'livree']);
+
+        $this->db->expects($this->once())
+            ->method('fetchField')
+            ->with($this->logicalAnd($this->stringContains('WHERE o.status = ?'), $this->logicalNot($this->stringContains('user_id'))), ['livree'])
+            ->willReturn('3');
+        $this->db->expects($this->once())
+            ->method('fetchAll')
+            ->with($this->stringContains('WHERE o.status = ?'), ['livree', 10, 0])
+            ->willReturn([]);
+
+        $this->controller()->index();
+    }
+
+    public function testIndexGivesTheFilterAndTheAddressParametersToTheView(): void
+    {
+        $this->auth->login(2, 'Gestionnaire Test', 'gestionnaire');
+        $this->request(['q' => 'Rakoto', 'status' => 'livree', 'from' => '2026-12-01', 'sort' => 'total', 'dir' => 'desc']);
+        $this->db->method('fetchField')->willReturn('2');
+        $this->db->method('fetchAll')->willReturn([['id' => 2]]);
+
+        $this->app->expects($this->once())
+            ->method('render')
+            ->with('orders/index', $this->callback(static function (array $data): bool {
+                return $data['total'] === 2
+                    && $data['filter']['active'] === true
+                    && $data['filter']['error'] === null
+                    && $data['filter']['q'] === 'Rakoto'
+                    && $data['filter']['status'] === 'livree'
+                    && $data['filter']['from'] === '2026-12-01'
+                    && $data['params'] === ['q' => 'Rakoto', 'status' => 'livree', 'from' => '2026-12-01', 'sort' => 'total', 'dir' => 'desc']
+                    // le tri garde les filtres ; la page n'est pas gardée
+                    && $data['headers']['id']['query'] === 'q=Rakoto&status=livree&from=2026-12-01&sort=id&dir=asc'
+                    && $data['sortParams'] === ['sort' => 'total', 'dir' => 'desc']
+                    && array_column($data['statuses'], 'value') === ['en_cours', 'livree', 'annulee']
+                    && $data['statuses'][0]['label'] === 'En cours'
+                    && $data['statuses'][1]['label'] === 'Livrée';
+            }));
+
+        $this->controller()->index();
+    }
+
+    public function testIndexWithoutFilterSaysSo(): void
+    {
+        $this->auth->login(2, 'Gestionnaire Test', 'gestionnaire');
+        $this->request(['status' => 'inconnu']);
+        $this->db->method('fetchField')->willReturn('6');
+        $this->db->method('fetchAll')->willReturn([]);
+
+        $this->app->expects($this->once())
+            ->method('render')
+            ->with('orders/index', $this->callback(static function (array $data): bool {
+                return $data['filter']['active'] === false && $data['filter']['error'] === null && $data['params'] === [];
+            }));
+
+        $this->controller()->index();
+    }
+
+    public function testIndexRefusesInvalidDatesWithAMessageAndListsWithoutDateFilter(): void
+    {
+        $this->auth->login(2, 'Gestionnaire Test', 'gestionnaire');
+        $this->request(['from' => '2026-02-31', 'to' => '2026-12-07']);
+
+        $this->db->expects($this->once())
+            ->method('fetchField')
+            ->with($this->logicalNot($this->stringContains('created_at')), [])
+            ->willReturn('6');
+        $this->db->expects($this->once())
+            ->method('fetchAll')
+            ->with($this->logicalNot($this->stringContains('WHERE')), [10, 0])
+            ->willReturn([]);
+
+        $this->app->expects($this->once())
+            ->method('render')
+            ->with('orders/index', $this->callback(static function (array $data): bool {
+                return $data['filter']['error'] === OrderFilter::ERROR_DATE
+                    && $data['filter']['active'] === false
+                    // ce qui a été saisi reste dans les champs
+                    && $data['filter']['from'] === '2026-02-31'
+                    && $data['filter']['to'] === '2026-12-07'
+                    && $data['params'] === [];
+            }));
+
+        $this->controller()->index();
+    }
+
+    public function testIndexPaginationKeepsTheFilters(): void
+    {
+        $this->auth->login(2, 'Gestionnaire Test', 'gestionnaire');
+        $this->request(['q' => 'Rakoto', 'status' => 'annulee', 'page' => '2']);
+        $this->db->method('fetchField')->willReturn('25');
+        $this->db->expects($this->once())
+            ->method('fetchAll')
+            ->with($this->anything(), ['%Rakoto%', 'annulee', 10, 10])
+            ->willReturn([]);
+
+        $this->app->expects($this->once())
+            ->method('render')
+            ->with('orders/index', $this->callback(static function (array $data): bool {
+                return $data['page'] === 2
+                    && $data['total'] === 25
+                    && $data['first'] === 11
+                    && $data['params'] === ['q' => 'Rakoto', 'status' => 'annulee'];
             }));
 
         $this->controller()->index();
