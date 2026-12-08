@@ -25,26 +25,26 @@
 
         <div class="field{{ errors.name is defined ? ' has-error' : '' }}">
             <label for="name">Nom <span class="required" aria-hidden="true">*</span></label>
-            <input id="name" name="name" type="text" maxlength="100" required value="{{ values.name|default('') }}"{% if errors.name is defined %} aria-invalid="true"{% endif %}>
-            {% if errors.name is defined %}<p class="error">{{ errors.name }}</p>{% endif %}
+            <input id="name" name="name" type="text" maxlength="100" required value="{{ values.name|default('') }}"{% if errors.name is defined %} aria-invalid="true" aria-describedby="name-error"{% endif %}>
+            {% if errors.name is defined %}<p class="error" id="name-error">{{ errors.name }}</p>{% endif %}
         </div>
 
         <div class="field{{ errors.phone is defined ? ' has-error' : '' }}">
             <label for="phone">Téléphone</label>
-            <input id="phone" name="phone" type="tel" maxlength="20" placeholder="034 00 000 00" value="{{ values.phone|default('') }}"{% if errors.phone is defined %} aria-invalid="true"{% endif %}>
-            {% if errors.phone is defined %}<p class="error">{{ errors.phone }}</p>{% endif %}
+            <input id="phone" name="phone" type="tel" maxlength="20" placeholder="034 00 000 00" value="{{ values.phone|default('') }}"{% if errors.phone is defined %} aria-invalid="true" aria-describedby="phone-error"{% endif %}>
+            {% if errors.phone is defined %}<p class="error" id="phone-error">{{ errors.phone }}</p>{% endif %}
         </div>
 
         <div class="field{{ errors.email is defined ? ' has-error' : '' }}">
             <label for="email">E-mail</label>
-            <input id="email" name="email" type="email" maxlength="150" placeholder="contact@exemple.com" value="{{ values.email|default('') }}"{% if errors.email is defined %} aria-invalid="true"{% endif %}>
-            {% if errors.email is defined %}<p class="error">{{ errors.email }}</p>{% endif %}
+            <input id="email" name="email" type="email" maxlength="150" placeholder="contact@exemple.com" value="{{ values.email|default('') }}"{% if errors.email is defined %} aria-invalid="true" aria-describedby="email-error"{% endif %}>
+            {% if errors.email is defined %}<p class="error" id="email-error">{{ errors.email }}</p>{% endif %}
         </div>
 
         <div class="field{{ errors.address is defined ? ' has-error' : '' }}">
             <label for="address">Adresse</label>
-            <input id="address" name="address" type="text" maxlength="255" value="{{ values.address|default('') }}"{% if errors.address is defined %} aria-invalid="true"{% endif %}>
-            {% if errors.address is defined %}<p class="error">{{ errors.address }}</p>{% endif %}
+            <input id="address" name="address" type="text" maxlength="255" value="{{ values.address|default('') }}"{% if errors.address is defined %} aria-invalid="true" aria-describedby="address-error"{% endif %}>
+            {% if errors.address is defined %}<p class="error" id="address-error">{{ errors.address }}</p>{% endif %}
         </div>
 
         <div class="actions">

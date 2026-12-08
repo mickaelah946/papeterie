@@ -27,7 +27,8 @@ final class OrderValidator
      *     errors: array<string, string>
      * } `lines` : lignes valides (un produit par ligne, quantités additionnées) ;
      *   `rows` : toutes les lignes reçues, pour réafficher le formulaire ;
-     *   `errors` : « customer_id », « lines » (général) et « line_N » (N = numéro de la ligne, à partir de 1)
+     *   `errors` : « customer_id », « lines » (général), et par ligne (N = numéro de la ligne, à partir de 1)
+     *   « line_N_product » ou « line_N_quantity » : chaque message s'affiche sous le champ concerné
      */
     public static function validate(array $input, array $productPrices, array $customerNames): array
     {
@@ -72,17 +73,17 @@ final class OrderValidator
                 continue;
             }
             if ($malformed || $productId === null || !isset($productPrices[$productId])) {
-                $errors['line_' . $number] = 'Produit introuvable.';
+                $errors['line_' . $number . '_product'] = 'Produit introuvable.';
                 continue;
             }
             if (preg_match('/^[0-9]{1,6}$/', $quantityRaw) !== 1 || (int) $quantityRaw < 1 || (int) $quantityRaw > self::MAX_QUANTITY) {
-                $errors['line_' . $number] = 'Quantité : un nombre entier de 1 à ' . self::MAX_QUANTITY . '.';
+                $errors['line_' . $number . '_quantity'] = 'Quantité : un nombre entier de 1 à ' . self::MAX_QUANTITY . '.';
                 continue;
             }
 
             $quantities[$productId] = ($quantities[$productId] ?? 0) + (int) $quantityRaw;
             if ($quantities[$productId] > self::MAX_QUANTITY) {
-                $errors['line_' . $number] = 'Quantité totale de ce produit trop grande (' . self::MAX_QUANTITY . ' au plus).';
+                $errors['line_' . $number . '_quantity'] = 'Quantité totale de ce produit trop grande (' . self::MAX_QUANTITY . ' au plus).';
             }
         }
 

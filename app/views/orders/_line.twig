@@ -1,9 +1,10 @@
 {# Une ligne du formulaire de commande.
-   Variables : index (numéro de la ligne dans le formulaire), line (product_id, quantity, price, total), error, groups (produits par catégorie). #}
-<tr class="order-line{% if error %} has-error{% endif %}">
+   Variables : index (numéro de la ligne dans le formulaire), line (product_id, quantity, price, total),
+   error_product et error_quantity (message sous le champ concerné, ou null), groups (produits par catégorie). #}
+<tr class="order-line{% if error_product or error_quantity %} has-error{% endif %}">
     <td>
         <label class="sr-only" for="product-{{ index }}">Produit</label>
-        <select id="product-{{ index }}" name="lines[{{ index }}][product_id]">
+        <select id="product-{{ index }}" name="lines[{{ index }}][product_id]"{% if error_product %} aria-invalid="true" aria-describedby="product-{{ index }}-error"{% endif %}>
             <option value="">Choisir un produit</option>
             {% for group in groups %}
                 <optgroup label="{{ group.name }}">
@@ -13,12 +14,13 @@
                 </optgroup>
             {% endfor %}
         </select>
-        {% if error %}<span class="line-error">{{ error }}</span>{% endif %}
+        {% if error_product %}<span class="line-error" id="product-{{ index }}-error">{{ error_product }}</span>{% endif %}
     </td>
     <td class="text-right num nowrap js-price">{{ line.price is null ? '—' : (line.price|ar ~ ' Ar') }}</td>
     <td>
         <label class="sr-only" for="quantity-{{ index }}">Quantité</label>
-        <input id="quantity-{{ index }}" name="lines[{{ index }}][quantity]" type="number" min="1" max="9999" value="{{ line.quantity }}">
+        <input id="quantity-{{ index }}" name="lines[{{ index }}][quantity]" type="number" min="1" max="9999" value="{{ line.quantity }}"{% if error_quantity %} aria-invalid="true" aria-describedby="quantity-{{ index }}-error"{% endif %}>
+        {% if error_quantity %}<span class="line-error" id="quantity-{{ index }}-error">{{ error_quantity }}</span>{% endif %}
     </td>
     <td class="text-right num nowrap js-line-total">{{ line.total is null ? '—' : (line.total|ar ~ ' Ar') }}</td>
     <td class="text-right"><button type="button" class="link-button" data-remove-line>Retirer</button></td>

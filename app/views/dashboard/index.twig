@@ -11,18 +11,18 @@
     <form method="get" action="{{ base_url }}dashboard" class="period">
         <div class="field">
             <label for="from">Du</label>
-            <input id="from" name="from" type="date" value="{{ from }}" required>
+            <input id="from" name="from" type="date" value="{{ inputFrom }}" required{% if error %} aria-invalid="true" aria-describedby="period-error"{% endif %}>
         </div>
         <div class="field">
             <label for="to">Au</label>
-            <input id="to" name="to" type="date" value="{{ to }}" required>
+            <input id="to" name="to" type="date" value="{{ inputTo }}" required{% if error %} aria-invalid="true" aria-describedby="period-error"{% endif %}>
         </div>
         <button type="submit" class="btn">Appliquer</button>
     </form>
 </div>
 
 {% if error %}
-    <div class="alert alert--error" role="alert">{{ error }}</div>
+    <div class="alert alert--error" role="alert" id="period-error">{{ error }}</div>
 {% endif %}
 
 <div class="kpis">

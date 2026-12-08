@@ -47,6 +47,15 @@
     });
 
     // ------------------------------------------------------------------
+    // Formulaire renvoyé avec des erreurs : le curseur se place sur le premier champ en erreur
+    // (les champs invalides portent aria-invalid="true"), pour qu'on voie tout de suite quoi corriger.
+    // ------------------------------------------------------------------
+    var champEnErreur = document.querySelector('[aria-invalid="true"]');
+    if (champEnErreur && typeof champEnErreur.focus === 'function') {
+        champEnErreur.focus();
+    }
+
+    // ------------------------------------------------------------------
     // Formulaire de commande : lignes ajoutées ou retirées, totaux recalculés à l'écran.
     // Le prix affiché n'est qu'une aide : le serveur relit le prix de chaque produit dans la base.
     // ------------------------------------------------------------------

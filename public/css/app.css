@@ -358,7 +358,8 @@ code { background: #EEF0F4; padding: 1px 6px; border-radius: 4px; font-size: 0.9
 .order-table select, .order-table input { min-height: 44px; padding: 0 10px; border: 1px solid var(--field-border); border-radius: 8px; background: var(--panel); font: 400 0.9375rem var(--font-body); color: var(--text); }
 .order-table select { width: 100%; min-width: 150px; }
 .order-table input { width: 84px; }
-.order-table tr.has-error select, .order-table tr.has-error input { border: 2px solid var(--danger); }
+/* Seul le champ en erreur est encadré en rouge (pas toute la ligne). */
+.order-table select[aria-invalid="true"], .order-table input[aria-invalid="true"] { border: 2px solid var(--danger); }
 .order-table .line-error { display: block; margin-top: 4px; color: var(--err-text); font-size: 0.8125rem; }
 .total-box { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 16px 0; border-top: 2px solid var(--text); }
 .total-box strong { font: 700 1.75rem var(--font-head); }

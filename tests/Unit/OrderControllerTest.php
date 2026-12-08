@@ -429,7 +429,7 @@ class OrderControllerTest extends TestCase
         $this->app->expects($this->once())
             ->method('render')
             ->with('orders/form', $this->callback(static function (array $data): bool {
-                return array_keys($data['errors']) === ['customer_id', 'line_1']
+                return array_keys($data['errors']) === ['customer_id', 'line_1_quantity']
                     && count($data['values']['lines']) === 2
                     && $data['values']['lines'][1]['total'] === 36000
                     && $data['summary']['total'] === 36000;
@@ -713,7 +713,7 @@ class OrderControllerTest extends TestCase
             ->method('render')
             ->with('orders/form', $this->callback(static function (array $data): bool {
                 // pas d'erreur de client (il est fixe) ; la quantité 0 est signalée sur la ligne 1 ; la saisie est conservée
-                return array_keys($data['errors']) === ['line_1']
+                return array_keys($data['errors']) === ['line_1_quantity']
                     && $data['order']['id'] === 2
                     && $data['values']['customer_id'] === 2
                     && count($data['values']['lines']) === 2
