@@ -237,6 +237,7 @@ code { background: #EEF0F4; padding: 1px 6px; border-radius: 4px; font-size: 0.9
 .field.has-error input, .field.has-error select { border: 2px solid var(--danger); }
 .field .error { margin: 6px 0 0; color: var(--err-text); font-size: 0.875rem; }
 .field .hint { margin: 6px 0 0; color: var(--muted); font-size: 0.8125rem; }
+.field__note { color: var(--muted); font-weight: 400; }
 .required { color: var(--err-text); }
 .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
 .toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-bottom: 16px; }

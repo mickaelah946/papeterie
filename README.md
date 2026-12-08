@@ -165,13 +165,14 @@ Le tri, la recherche et le filtre se choisissent dans l'adresse (`?clé=valeur`)
 | Page | Paramètres | Exemple |
 |---|---|---|
 | Clients | `sort` : `name`, `phone`, `email`, `created` ; `dir` : `asc` ou `desc` ; `q` : recherche ; `page` | `/customers?q=lys&sort=name&dir=desc&page=2` |
-| Commandes | `sort` : `id`, `date`, `customer`, `status`, `total` ; `dir` ; `q` : nom du client ou numéro ; `status` : `en_cours`, `livree`, `annulee` ; `from`, `to` : dates AAAA-MM-JJ ; `page` | `/orders?status=validee&from=2026-12-01&to=2026-12-07&sort=total&dir=desc` |
+| Commandes | `sort` : `id`, `date`, `customer`, `status`, `total` ; `dir` ; `q` : nom du client ou numéro ; `status` : `en_cours`, `livree`, `annulee` ; `from`, `to` : dates AAAA-MM-JJ ; `page` | `/orders?status=en_cours&from=2026-12-01&to=2026-12-07&sort=total&dir=desc` |
 | Produits | `sort` : `category`, `name`, `price` ; `dir` ; `category` : numéro de catégorie | `/products?category=2&sort=price&dir=asc` |
 
 - Dans les tableaux, on clique sur l'en-tête d'une colonne : un premier clic trie par ordre croissant, un second inverse le sens. La flèche indique la colonne triée. Sur la page des produits, ce sont les boutons « Trier par ».
 - Un changement de tri revient à la page 1, mais garde la recherche et le filtre. La pagination garde le tri et la recherche.
 - Les valeurs inconnues sont **ignorées** (jamais d'erreur) et le tri par défaut s'applique. Une seule exception : une date fausse ou un début après la fin dans les filtres des commandes donne un message, et la liste s'affiche sans filtre de date. Seules les colonnes de la liste ci-dessus sont acceptées : le texte reçu n'entre jamais dans la requête SQL (`App\Utils\Sorting`).
 - Tri par défaut : clients du plus ancien au plus récent, commandes de la plus récente à la plus ancienne, produits par catégorie puis par nom. Les téléphones et e-mails vides passent toujours en dernier.
+- La recherche des clients et des commandes se lance toute seule : 400 ms après la dernière touche (`DELAI_RECHERCHE` dans `public/js/app.js`), pas à chaque lettre. Si une autre touche arrive avant la fin de l'attente, l'attente repart à zéro. Le curseur revient dans le champ après le rechargement. Sans JavaScript, le bouton « Rechercher » (ou « Filtrer ») et la touche Entrée font la même chose. Le statut et les dates ne se lancent pas tout seuls : une date à moitié saisie n'est pas une date.
 - Quand rien ne correspond, la page l'écrit (« Aucun client ne correspond à … ») et propose de revenir à la liste complète.
 - Le tri par nom ne tient pas compte des majuscules, mais SQLite classe les lettres accentuées après le Z (« École » vient après « Rasoa »).
 
@@ -195,7 +196,7 @@ Le tri, la recherche et le filtre se choisissent dans l'adresse (`?clé=valeur`)
 | `app/Middleware/` | Les vérifications avant une route (en-têtes de sécurité, droits) |
 | `app/Utils/` | Classes d'aide : session et connexion (`Auth`), validation des formulaires, graphiques (`ChartBuilder`), mise en forme (`Format`), tri des listes (`Sorting`) |
 | `app/views/` | Les pages HTML (Twig) |
-| `public/css/app.css`, `public/js/app.js`, `public/fonts/` | Feuille de style, comportements du navigateur (lignes de commande, bouton « Envoi en cours »), polices hébergées ici |
+| `public/css/app.css`, `public/js/app.js`, `public/fonts/` | Feuille de style, comportements du navigateur (lignes de commande, bouton « Envoi en cours », recherche avec délai), polices hébergées ici |
 | `database/` | `schema.sql`, `seed.sql`, `init.php` : création de la base |
 | `docs/` | Modèle de données, règles de validation des formulaires, maquettes des écrans (`docs/maquettes/`), répartition du binôme, suivi d'avancement |
 | `tests/` | Tests PHPUnit |
