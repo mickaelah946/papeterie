@@ -7,6 +7,7 @@ namespace App\Controller;
 use App\Utils\CsrfGuard;
 use App\Utils\Flash;
 use App\Utils\ProductValidator;
+use App\Utils\Sorting;
 use flight\database\SimplePdo;
 use flight\Engine;
 use flight\util\Collection;
@@ -17,6 +18,29 @@ use flight\util\Collection;
  */
 class ProductController
 {
+    /**
+     * Colonnes triables du catalogue (?sort=price&dir=desc). Seules ces clés sont acceptées (voir Sorting).
+     */
+    private const SORTS = [
+        'category' => ['label' => 'Catégorie', 'sql' => 'c.name COLLATE NOCASE'],
+        'name' => ['label' => 'Nom', 'sql' => 'p.name COLLATE NOCASE'],
+        'price' => ['label' => 'Prix', 'sql' => 'p.price'],
+    ];
+
+    /** Tri par défaut : par catégorie, puis par nom (A à Z). */
+    private const DEFAULT_SORT = 'category';
+
+    /**
+     * Les boutons de tri proposés au-dessus des cartes : texte => [colonne, sens].
+     */
+    private const SORT_OPTIONS = [
+        'Catégorie' => ['category', Sorting::ASC],
+        'Nom (A à Z)' => ['name', Sorting::ASC],
+        'Nom (Z à A)' => ['name', Sorting::DESC],
+        'Prix croissant' => ['price', Sorting::ASC],
+        'Prix décroissant' => ['price', Sorting::DESC],
+    ];
+
     /** @var Engine */
     private $app;
 
@@ -60,6 +84,9 @@ class ProductController
         $selected = filter_var($query['category'] ?? null, FILTER_VALIDATE_INT);
         $selected = is_int($selected) && isset($known[$selected]) ? $selected : null;
 
+        // Tri (?sort=price&dir=desc) : la clé reçue est cherchée dans la liste autorisée, jamais collée dans le SQL.
+        $order = Sorting::resolve($query['sort'] ?? null, $query['dir'] ?? null, self::SORTS, self::DEFAULT_SORT, Sorting::ASC, 'p.name COLLATE NOCASE ASC, p.id ASC');
+
         $sql = 'SELECT p.id, p.name, p.price, c.name AS category
                 FROM products p
                 JOIN categories c ON c.id = p.category_id
@@ -69,13 +96,26 @@ class ProductController
             $sql .= ' AND p.category_id = ?';
             $params[] = $selected;
         }
-        $sql .= ' ORDER BY c.name, p.name';
+        $sql .= ' ORDER BY ' . $order['orderBy'];
+
+        // Les boutons de tri gardent la catégorie choisie ; chacun donne l'adresse complète (sans « ? » s'il n'y a rien à garder).
+        $keep = $selected !== null ? ['category' => (string) $selected] : [];
+        $options = [];
+        foreach (self::SORT_OPTIONS as $label => $choice) {
+            $options[] = [
+                'label' => $label,
+                'query' => http_build_query($keep + Sorting::params($choice[0], $choice[1], self::DEFAULT_SORT, Sorting::ASC)),
+                'active' => $order['sort'] === $choice[0] && $order['dir'] === $choice[1],
+            ];
+        }
 
         $this->app->render('products/index', [
             'categories' => $categories,
             'products' => $this->db->fetchAll($sql, $params),
             'selected' => $selected,
             'total' => $total,
+            'sortOptions' => $options,
+            'sortParams' => $order['params'],
         ]);
     }
 

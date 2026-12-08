@@ -31,11 +31,11 @@
             <table class="table">
                 <thead>
                     <tr>
-                        <th scope="col">N°</th>
-                        <th scope="col">Date</th>
-                        <th scope="col">Client</th>
-                        <th scope="col">Statut</th>
-                        <th scope="col" class="text-right">Total</th>
+                        {% include 'partials/sort-th.twig' with {col: headers.id, path: 'orders'} %}
+                        {% include 'partials/sort-th.twig' with {col: headers.date, path: 'orders'} %}
+                        {% include 'partials/sort-th.twig' with {col: headers.customer, path: 'orders'} %}
+                        {% include 'partials/sort-th.twig' with {col: headers.status, path: 'orders'} %}
+                        {% include 'partials/sort-th.twig' with {col: headers.total, path: 'orders', class: 'text-right'} %}
                     </tr>
                 </thead>
                 <tbody>
@@ -53,7 +53,7 @@
         </div>
         <div class="table-footer">
             <span>Commandes {{ first }} à {{ last }} sur {{ total }}</span>
-            {% include 'partials/pagination.twig' with {path: 'orders', params: {}} %}
+            {% include 'partials/pagination.twig' with {path: 'orders'} %}
         </div>
     </div>
 {% endif %}

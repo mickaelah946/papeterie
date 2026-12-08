@@ -10,6 +10,7 @@ use App\Utils\Flash;
 use App\Utils\Format;
 use App\Utils\OrderValidator;
 use App\Utils\Pagination;
+use App\Utils\Sorting;
 use flight\database\SimplePdo;
 use flight\Engine;
 use flight\util\Collection;
@@ -38,6 +39,21 @@ class OrderController
 
     /** Nombre de lignes vides proposées au départ dans le formulaire. */
     private const BLANK_LINES = 3;
+
+    /**
+     * Colonnes triables de la liste (?sort=total&dir=desc). « total » est le total calculé par la requête.
+     */
+    private const SORTS = [
+        'id' => ['label' => 'N°', 'sql' => 'o.id', 'unique' => true],
+        'date' => ['label' => 'Date', 'sql' => 'o.created_at'],
+        'customer' => ['label' => 'Client', 'sql' => 'c.name COLLATE NOCASE'],
+        'status' => ['label' => 'Statut', 'sql' => 'o.status'],
+        'total' => ['label' => 'Total', 'sql' => 'total'],
+    ];
+
+    /** Tri par défaut : les commandes les plus récentes d'abord. */
+    private const DEFAULT_SORT = 'id';
+    private const DEFAULT_DIR = Sorting::DESC;
 
     /** @var Engine */
     private $app;
@@ -84,6 +100,9 @@ class OrderController
         $query = $this->app->request()->query->getData();
         $paging = Pagination::resolve($query['page'] ?? null, $total, self::PER_PAGE);
 
+        // Tri par colonne (?sort=total&dir=desc) : la clé reçue est cherchée dans la liste autorisée, jamais collée dans le SQL.
+        $order = Sorting::resolve($query['sort'] ?? null, $query['dir'] ?? null, self::SORTS, self::DEFAULT_SORT, self::DEFAULT_DIR, 'o.id DESC');
+
         // Une seule requête avec jointure : le client et le total de chaque commande (pas de requête par ligne).
         $orders = $this->db->fetchAll(
             'SELECT o.id, o.status, o.created_at, c.name AS customer_name,
@@ -93,7 +112,7 @@ class OrderController
              LEFT JOIN order_lines l ON l.order_id = o.id
              ' . $where . '
              GROUP BY o.id
-             ORDER BY o.id DESC
+             ORDER BY ' . $order['orderBy'] . '
              LIMIT ? OFFSET ?',
             array_merge($params, [self::PER_PAGE, $paging['offset']])
         );
@@ -105,6 +124,10 @@ class OrderController
             'total' => $total,
             'first' => $total === 0 ? 0 : $paging['offset'] + 1,
             'last' => $paging['offset'] + count($orders),
+            'sort' => $order['sort'],
+            'dir' => $order['dir'],
+            'headers' => Sorting::headers(self::SORTS, $order['sort'], $order['dir'], []),
+            'params' => $order['params'],
         ]);
     }
 

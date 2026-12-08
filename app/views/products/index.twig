@@ -30,15 +30,27 @@
     </div>
 {% endif %}
 
+{# Le tri choisi reste dans les liens des catégories, la catégorie choisie reste dans les liens du tri. #}
 <nav class="chips" aria-label="Catégories">
-    <a class="chip{% if selected is null %} is-active{% endif %}" href="{{ base_url }}products"{% if selected is null %} aria-current="true"{% endif %}>Tous · {{ total }}</a>
+    <a class="chip{% if selected is null %} is-active{% endif %}" href="{{ base_url }}products{% if sortParams is not empty %}?{{ sortParams|url_encode }}{% endif %}"{% if selected is null %} aria-current="true"{% endif %}>Tous · {{ total }}</a>
     {% for category in categories %}
-        <a class="chip{% if selected == category.id %} is-active{% endif %}" href="{{ base_url }}products?category={{ category.id }}"{% if selected == category.id %} aria-current="true"{% endif %}>{{ category.name }} · {{ category.total }}</a>
+        <a class="chip{% if selected == category.id %} is-active{% endif %}" href="{{ base_url }}products?{{ sortParams|merge({category: category.id})|url_encode }}"{% if selected == category.id %} aria-current="true"{% endif %}>{{ category.name }} · {{ category.total }}</a>
+    {% endfor %}
+</nav>
+
+<nav class="chips chips--sort" aria-label="Tri des produits">
+    <span class="chips__label">Trier par</span>
+    {% for option in sortOptions %}
+        <a class="chip{% if option.active %} is-active{% endif %}" href="{{ base_url }}products{% if option.query != '' %}?{{ option.query }}{% endif %}"{% if option.active %} aria-current="true"{% endif %}>{{ option.label }}</a>
     {% endfor %}
 </nav>
 
 {% if products is empty %}
-    <div class="card"><p class="mb-0">Aucun produit dans cette catégorie.</p></div>
+    {% if selected is not null %}
+        {% include 'partials/no-result.twig' with {message: 'Aucun produit dans cette catégorie.', reset_url: base_url ~ 'products', reset_label: 'Voir tous les produits'} %}
+    {% else %}
+        <div class="card"><p class="mb-0">Le catalogue est vide pour le moment.</p></div>
+    {% endif %}
 {% else %}
     <ul class="cards">
         {% for product in products %}

@@ -263,6 +263,14 @@ code { background: #EEF0F4; padding: 1px 6px; border-radius: 4px; font-size: 0.9
 .table th.text-right, .table td.text-right { text-align: right; }
 .table td.nowrap { white-space: nowrap; }
 .table td .link-strong { font-weight: 600; }
+/* En-têtes triables : le lien remplit l'en-tête ; la flèche indique la colonne triée et son sens. */
+.sort-link { display: inline-flex; align-items: center; gap: 6px; color: inherit; font-weight: inherit; white-space: nowrap; }
+.sort-link:hover { color: var(--accent); text-decoration: none; }
+.sort-link__arrow::before { content: "\2195"; opacity: 0.4; }
+.sort-link.is-active { color: var(--text); }
+.sort-link.is-asc .sort-link__arrow::before { content: "\2191"; opacity: 1; }
+.sort-link.is-desc .sort-link__arrow::before { content: "\2193"; opacity: 1; }
+.table th.text-right .sort-link { justify-content: flex-end; }
 .table-footer {
     display: flex;
     flex-wrap: wrap;
@@ -331,6 +339,9 @@ code { background: #EEF0F4; padding: 1px 6px; border-radius: 4px; font-size: 0.9
 }
 .chip:hover { background: var(--bg); text-decoration: none; color: var(--text); }
 .chip.is-active { background: var(--text); border-color: var(--text); color: #fff; font-weight: 600; }
+.chips + .chips { margin-top: -12px; }
+.chips--sort { align-items: center; }
+.chips__label { margin-right: 4px; color: var(--muted); font-size: 0.875rem; font-weight: 600; }
 .cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 20px; }
 .product { display: flex; flex-direction: column; gap: 14px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 20px; }
 .product .badge--tag { align-self: flex-start; min-height: 24px; font-size: 0.8125rem; }
