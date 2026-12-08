@@ -7,6 +7,7 @@ namespace Tests\Unit;
 use App\Middleware\AdminMiddleware;
 use App\Middleware\LoggedInMiddleware;
 use App\Middleware\ManagerMiddleware;
+use App\Middleware\RoleGuard;
 use App\Utils\Auth;
 use flight\Engine;
 use flight\net\Response;
@@ -76,7 +77,7 @@ class RoleGuardTest extends TestCase
     /**
      * @dataProvider accessProvider
      *
-     * @param class-string $middlewareClass
+     * @param class-string<RoleGuard> $middlewareClass
      */
     public function testAccessDependsOnRole(string $middlewareClass, ?string $role, string $expected): void
     {

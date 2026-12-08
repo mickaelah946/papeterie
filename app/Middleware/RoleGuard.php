@@ -25,14 +25,14 @@ abstract class RoleGuard
     public const ROLE_MANAGER = Auth::ROLE_MANAGER;
     public const ROLE_ADMIN = Auth::ROLE_ADMIN;
 
-    /** @var Engine<object> */
+    /** @var Engine */
     private $app;
 
     /** @var Auth */
     private $auth;
 
     /**
-     * @param Engine<object> $app
+     * @param Engine $app
      */
     public function __construct(Engine $app, Auth $auth)
     {

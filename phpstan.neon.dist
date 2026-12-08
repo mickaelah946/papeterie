@@ -10,3 +10,9 @@ parameters:
         - app/config/config.php
     treatPhpDocTypesAsCertain: false
     reportUnmatchedIgnoredErrors: true
+    ignoreErrors:
+        # `forbidden()` est ajoutée à Flight par $app->map('forbidden', …) dans services.php : PHPStan ne peut pas la connaître.
+        -
+            message: '#^Call to an undefined method flight\\Engine::forbidden\(\)\.$#'
+            path: app/Middleware/RoleGuard.php
+            count: 1

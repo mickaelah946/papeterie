@@ -62,6 +62,8 @@ class ProfileValidatorTest extends TestCase
     }
 
     /**
+     * @param array<string, mixed> $overrides
+     *
      * @return array<string, mixed>
      */
     private function password(array $overrides = []): array
