@@ -1,0 +1,61 @@
+{% extends 'layout.twig' %}
+
+{% block title %}{{ product_id is null ? 'Nouveau produit' : 'Modifier le produit' }} — Papeterie{% endblock %}
+
+{% block page_class %} page--form{% endblock %}
+
+{% block body %}
+{% set editing = product_id is not null %}
+{% set back_url = base_url ~ 'products' ~ (editing ? '/' ~ product_id : '') %}
+
+<p class="back-link"><a href="{{ base_url }}products">← Tous les produits</a></p>
+
+<div class="card card--auth">
+    <h1 class="card__title--lg">{{ editing ? 'Modifier le produit' : 'Nouveau produit' }}</h1>
+    <p class="muted small">Les champs marqués d'une étoile (<span class="required">*</span>) sont obligatoires.</p>
+
+    {% if errors.form is defined %}
+        <div class="alert alert--error" role="alert">{{ errors.form }}</div>
+    {% elseif errors is not empty %}
+        <div class="alert alert--error" role="alert">Le formulaire contient des erreurs. Corrigez les champs signalés.</div>
+    {% endif %}
+
+    <form method="post" action="{{ editing ? back_url : base_url ~ 'products' }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+        <div class="field{{ errors.name is defined ? ' has-error' : '' }}">
+            <label for="name">Nom <span class="required" aria-hidden="true">*</span></label>
+            <input id="name" name="name" type="text" maxlength="100" required value="{{ values.name }}"{% if errors.name is defined %} aria-invalid="true"{% endif %}>
+            {% if errors.name is defined %}<p class="error">{{ errors.name }}</p>{% endif %}
+        </div>
+
+        <div class="field{{ errors.category_id is defined ? ' has-error' : '' }}">
+            <label for="category_id">Catégorie <span class="required" aria-hidden="true">*</span></label>
+            <select id="category_id" name="category_id" required{% if errors.category_id is defined %} aria-invalid="true"{% endif %}>
+                <option value="">Choisir une catégorie…</option>
+                {% for category in categories %}
+                    <option value="{{ category.id }}"{% if values.category_id == category.id %} selected{% endif %}>{{ category.name }}</option>
+                {% endfor %}
+            </select>
+            {% if errors.category_id is defined %}<p class="error">{{ errors.category_id }}</p>{% endif %}
+        </div>
+
+        <div class="field{{ errors.price is defined ? ' has-error' : '' }}">
+            <label for="price">Prix en Ar <span class="required" aria-hidden="true">*</span></label>
+            <input id="price" name="price" type="text" inputmode="numeric" maxlength="9" required value="{{ values.price }}"{% if errors.price is defined %} aria-invalid="true"{% endif %}>
+            {% if errors.price is defined %}<p class="error">{{ errors.price }}</p>{% else %}<p class="hint">Nombre entier, sans décimales (exemple : 1500).</p>{% endif %}
+        </div>
+
+        <div class="field{{ errors.stock is defined ? ' has-error' : '' }}">
+            <label for="stock">Stock <span class="required" aria-hidden="true">*</span></label>
+            <input id="stock" name="stock" type="text" inputmode="numeric" maxlength="9" required value="{{ values.stock }}"{% if errors.stock is defined %} aria-invalid="true"{% endif %}>
+            {% if errors.stock is defined %}<p class="error">{{ errors.stock }}</p>{% else %}<p class="hint">Nombre d'unités disponibles. 0 = rupture de stock.</p>{% endif %}
+        </div>
+
+        <div class="actions">
+            <button type="submit" class="btn">{{ editing ? 'Enregistrer les modifications' : 'Enregistrer' }}</button>
+            <a href="{{ back_url }}" class="btn btn--secondary">Annuler</a>
+        </div>
+    </form>
+</div>
+{% endblock %}
