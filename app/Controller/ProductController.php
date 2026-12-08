@@ -4,11 +4,16 @@ declare(strict_types=1);
 
 namespace App\Controller;
 
+use App\Utils\CsrfGuard;
+use App\Utils\Flash;
+use App\Utils\ProductValidator;
 use flight\database\SimplePdo;
 use flight\Engine;
+use flight\util\Collection;
 
 /**
- * Catalogue des produits : visible par tout le monde (visiteurs compris).
+ * Produits : le catalogue et le détail sont visibles par tout le monde (visiteurs compris).
+ * La création et la modification sont réservées au gestionnaire et à l'administrateur (voir routes.php).
  */
 class ProductController
 {
@@ -18,10 +23,18 @@ class ProductController
     /** @var SimplePdo */
     private $db;
 
-    public function __construct(Engine $app, SimplePdo $db)
+    /** @var Flash */
+    private $flash;
+
+    /** @var CsrfGuard */
+    private $csrf;
+
+    public function __construct(Engine $app, SimplePdo $db, Flash $flash, CsrfGuard $csrf)
     {
         $this->app = $app;
         $this->db = $db;
+        $this->flash = $flash;
+        $this->csrf = $csrf;
     }
 
     public function index(): void
@@ -90,5 +103,160 @@ class ProductController
         }
 
         $this->app->render('products/show', ['product' => $rows[0]]);
+    }
+
+    /**
+     * Affiche le formulaire vide.
+     */
+    public function create(): void
+    {
+        $this->renderForm(['name' => '', 'category_id' => '', 'price' => '', 'stock' => '0'], []);
+    }
+
+    /**
+     * Reçoit le formulaire : validation, jeton CSRF, insertion, puis redirection (Post/Redirect/Get).
+     */
+    public function store(): void
+    {
+        $input = $this->app->request()->data->getData();
+        $result = ProductValidator::validate($input, $this->categoryIds());
+
+        if (!$this->csrf->isValid($input['csrf_token'] ?? null)) {
+            $this->renderForm($result['values'], ['form' => 'Le formulaire a expiré. Veuillez le renvoyer.'], 403);
+
+            return;
+        }
+
+        if ($result['data'] === null) {
+            $this->renderForm($result['values'], $result['errors'], 422);
+
+            return;
+        }
+
+        $id = $this->db->insert('products', $result['data']);
+
+        $this->flash->set('Le produit « ' . $result['data']['name'] . ' » a été ajouté.');
+        $this->app->redirect('/products/' . $id);
+    }
+
+    /**
+     * Affiche le formulaire de modification, rempli avec les données actuelles.
+     *
+     * @param string|int $id
+     */
+    public function edit($id): void
+    {
+        $product = $this->findProduct($id);
+        if ($product === null) {
+            $this->app->notFound();
+            return;
+        }
+
+        $this->renderForm([
+            'name' => (string) $product['name'],
+            'category_id' => (string) $product['category_id'],
+            'price' => (string) $product['price'],
+            'stock' => (string) $product['stock'],
+        ], [], 200, (int) $product['id']);
+    }
+
+    /**
+     * Reçoit le formulaire de modification : mêmes règles que la création.
+     *
+     * @param string|int $id
+     */
+    public function update($id): void
+    {
+        $product = $this->findProduct($id);
+        if ($product === null) {
+            $this->app->notFound();
+            return;
+        }
+        $productId = (int) $product['id'];
+
+        $input = $this->app->request()->data->getData();
+        $result = ProductValidator::validate($input, $this->categoryIds());
+
+        if (!$this->csrf->isValid($input['csrf_token'] ?? null)) {
+            $this->renderForm($result['values'], ['form' => 'Le formulaire a expiré. Veuillez le renvoyer.'], 403, $productId);
+
+            return;
+        }
+
+        if ($result['data'] === null) {
+            $this->renderForm($result['values'], $result['errors'], 422, $productId);
+
+            return;
+        }
+
+        $this->db->update('products', $result['data'], 'id = ? AND deleted_at IS NULL', [$productId]);
+
+        $this->flash->set('Le produit « ' . $result['data']['name'] . ' » a été modifié.');
+        $this->app->redirect('/products/' . $productId);
+    }
+
+    /**
+     * Produit non supprimé, ou null s'il n'existe pas.
+     *
+     * @param string|int $id
+     *
+     * @return Collection|array<string, mixed>|null
+     */
+    private function findProduct($id)
+    {
+        $rows = $this->db->fetchAll(
+            'SELECT id, category_id, name, price, stock
+             FROM products
+             WHERE id = ? AND deleted_at IS NULL',
+            [(int) $id]
+        );
+
+        return $rows[0] ?? null;
+    }
+
+    /**
+     * Catégories proposées dans la liste déroulante.
+     *
+     * @return list<array{id: int|string, name: string}>
+     */
+    private function categories(): array
+    {
+        return $this->db->fetchAll('SELECT id, name FROM categories ORDER BY name');
+    }
+
+    /**
+     * Identifiants des catégories qui existent : le formulaire n'accepte que ceux-là.
+     *
+     * @return list<int>
+     */
+    private function categoryIds(): array
+    {
+        $ids = [];
+        foreach ($this->categories() as $category) {
+            $ids[] = (int) $category['id'];
+        }
+
+        return $ids;
+    }
+
+    /**
+     * Formulaire de création (sans $productId) ou de modification (avec).
+     *
+     * @param array{name: string, category_id: string, price: string, stock: string} $values
+     * @param array<string, string> $errors
+     */
+    private function renderForm(array $values, array $errors, int $status = 200, ?int $productId = null): void
+    {
+        if ($status !== 200) {
+            $this->app->response()->status($status);
+        }
+
+        $this->app->render('products/form', [
+            'values' => $values,
+            'errors' => $errors,
+            'categories' => $this->categories(),
+            'csrf_token' => $this->csrf->token(),
+            'product_id' => $productId,
+        ]);
     }
 }

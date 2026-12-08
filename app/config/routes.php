@@ -57,7 +57,7 @@ $router->group('', function (Router $router) use ($config) {
             $router->post('/accounts/@id:[0-9]+/role', [AccountController::class, 'updateRole']);
         }, [AdminMiddleware::class]);
 
-        // Créer, modifier, supprimer un client, et voir le tableau de bord : gestionnaire et administrateur seulement.
+        // Créer, modifier, supprimer un client, créer ou modifier un produit, et voir le tableau de bord : gestionnaire et administrateur seulement.
         $router->group('', function (Router $router) {
             $router->get('/dashboard', [DashboardController::class, 'index']);
 
@@ -67,6 +67,11 @@ $router->group('', function (Router $router) use ($config) {
             $router->post('/customers/@id:[0-9]+', [CustomerController::class, 'update']);
             $router->get('/customers/@id:[0-9]+/delete', [CustomerController::class, 'confirmDelete']);
             $router->post('/customers/@id:[0-9]+/delete', [CustomerController::class, 'delete']);
+
+            $router->get('/products/new', [ProductController::class, 'create']);
+            $router->post('/products', [ProductController::class, 'store']);
+            $router->get('/products/@id:[0-9]+/edit', [ProductController::class, 'edit']);
+            $router->post('/products/@id:[0-9]+', [ProductController::class, 'update']);
         }, [ManagerMiddleware::class]);
 
         $router->get('/posts', [PostController::class, 'index']);

@@ -5,12 +5,16 @@ declare(strict_types=1);
 namespace Tests\Unit;
 
 use App\Controller\ProductController;
+use App\Utils\CsrfGuard;
+use App\Utils\Flash;
 use flight\database\SimplePdo;
 use flight\Engine;
 use flight\net\Request;
+use flight\net\Response;
 use flight\util\Collection;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\ArraySession;
 
 class ProductControllerTest extends TestCase
 {
@@ -20,17 +24,36 @@ class ProductControllerTest extends TestCase
     /** @var SimplePdo&MockObject */
     private $db;
 
+    /** @var ArraySession */
+    private $session;
+
+    /** @var CsrfGuard */
+    private $csrf;
+
+    /** @var Response */
+    private $response;
+
     protected function setUp(): void
     {
         $this->app = $this->getMockBuilder(Engine::class)
             ->disableOriginalConstructor()
-            ->addMethods(['render', 'request', 'notFound'])
+            ->addMethods(['render', 'request', 'response', 'redirect', 'notFound'])
             ->getMock();
 
         $this->db = $this->getMockBuilder(SimplePdo::class)
             ->disableOriginalConstructor()
-            ->onlyMethods(['fetchAll'])
+            ->onlyMethods(['fetchAll', 'insert', 'update'])
             ->getMock();
+
+        $this->session = new ArraySession();
+        $this->csrf = new CsrfGuard($this->session);
+        $this->response = new Response();
+        $this->app->method('response')->willReturn($this->response);
+    }
+
+    private function controller(): ProductController
+    {
+        return new ProductController($this->app, $this->db, new Flash($this->session), $this->csrf);
     }
 
     /**
@@ -77,7 +100,7 @@ class ProductControllerTest extends TestCase
                 'total' => 6,
             ]);
 
-        (new ProductController($this->app, $this->db))->index();
+        $this->controller()->index();
     }
 
     public function testIndexFiltersByAKnownCategory(): void
@@ -97,7 +120,7 @@ class ProductControllerTest extends TestCase
                 return $data['selected'] === 2 && $data['total'] === 6;
             }));
 
-        (new ProductController($this->app, $this->db))->index();
+        $this->controller()->index();
     }
 
     /**
@@ -137,7 +160,7 @@ class ProductControllerTest extends TestCase
                 return $data['selected'] === null;
             }));
 
-        (new ProductController($this->app, $this->db))->index();
+        $this->controller()->index();
     }
 
     public function testShowRendersTheProduct(): void
@@ -156,7 +179,7 @@ class ProductControllerTest extends TestCase
             ->method('render')
             ->with('products/show', ['product' => $product]);
 
-        (new ProductController($this->app, $this->db))->show('3');
+        $this->controller()->show('3');
     }
 
     public function testShowUnknownOrDeletedProductIsNotFound(): void
@@ -167,7 +190,7 @@ class ProductControllerTest extends TestCase
         $this->app->expects($this->never())->method('render');
         $this->app->expects($this->once())->method('notFound');
 
-        (new ProductController($this->app, $this->db))->show('9999');
+        $this->controller()->show('9999');
     }
 
     /**
@@ -194,6 +217,285 @@ class ProductControllerTest extends TestCase
             ->with($this->anything(), [$expected])
             ->willReturn([]);
 
-        (new ProductController($this->app, $this->db))->show($id);
+        $this->controller()->show($id);
+    }
+
+    // ------------------------------------------------------------------
+    // Création et modification (gestionnaire et administrateur)
+    // ------------------------------------------------------------------
+
+    /**
+     * @param array<string, mixed> $data
+     */
+    private function post(array $data): void
+    {
+        $request = new Request([
+            'url' => '/products',
+            'base' => '/',
+            'method' => 'POST',
+            'type' => '',
+            'query' => new Collection(),
+            'data' => new Collection($data),
+        ]);
+        $this->app->method('request')->willReturn($request);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function validForm(): array
+    {
+        return [
+            'csrf_token' => $this->csrf->token(),
+            'name' => '  Stylo bleu ',
+            'category_id' => '2',
+            'price' => '500',
+            'stock' => '300',
+        ];
+    }
+
+    /**
+     * @return list<array{id: int, name: string}>
+     */
+    private function categoryList(): array
+    {
+        return [
+            ['id' => 1, 'name' => 'Cahiers'],
+            ['id' => 2, 'name' => 'Stylos et crayons'],
+            ['id' => 3, 'name' => 'Papier'],
+        ];
+    }
+
+    public function testCreateRendersAnEmptyFormWithCategoriesAndToken(): void
+    {
+        $this->db->expects($this->once())
+            ->method('fetchAll')
+            ->with($this->stringContains('FROM categories'))
+            ->willReturn($this->categoryList());
+
+        $this->app->expects($this->once())
+            ->method('render')
+            ->with('products/form', [
+                'values' => ['name' => '', 'category_id' => '', 'price' => '', 'stock' => '0'],
+                'errors' => [],
+                'categories' => $this->categoryList(),
+                'csrf_token' => $this->csrf->token(),
+                'product_id' => null,
+            ]);
+
+        $this->controller()->create();
+
+        $this->assertSame(200, $this->response->status());
+    }
+
+    public function testStoreInsertsAValidProductThenRedirectsToItsPage(): void
+    {
+        $this->post($this->validForm());
+        $this->db->method('fetchAll')->willReturn($this->categoryList());
+
+        $this->db->expects($this->once())
+            ->method('insert')
+            ->with('products', ['category_id' => 2, 'name' => 'Stylo bleu', 'price' => 500, 'stock' => 300])
+            ->willReturn('9');
+        $this->app->expects($this->never())->method('render');
+        $this->app->expects($this->once())->method('redirect')->with('/products/9');
+
+        $this->controller()->store();
+
+        $this->assertSame('Le produit « Stylo bleu » a été ajouté.', $this->session->get('flash_success'));
+    }
+
+    /**
+     * @return array<string, array{array<string, mixed>, list<string>}>
+     */
+    public function invalidFormProvider(): array
+    {
+        return [
+            'prix en texte' => [['price' => 'abc'], ['price']],
+            'prix avec virgule' => [['price' => '12,5'], ['price']],
+            'stock negatif' => [['stock' => '-3'], ['stock']],
+            'categorie inconnue' => [['category_id' => '99'], ['category_id']],
+            'nom vide' => [['name' => ' '], ['name']],
+            'tout est faux' => [['name' => '', 'category_id' => 'x', 'price' => '', 'stock' => 'y'], ['name', 'category_id', 'price', 'stock']],
+        ];
+    }
+
+    /**
+     * @dataProvider invalidFormProvider
+     *
+     * @param array<string, mixed> $changes
+     * @param list<string>         $expectedFields
+     */
+    public function testStoreWithInvalidDataShowsTheFormAgainAndInsertsNothing(array $changes, array $expectedFields): void
+    {
+        $this->post(array_merge($this->validForm(), $changes));
+        $this->db->method('fetchAll')->willReturn($this->categoryList());
+
+        $this->db->expects($this->never())->method('insert');
+        $this->app->expects($this->never())->method('redirect');
+        $this->app->expects($this->once())
+            ->method('render')
+            ->with(
+                'products/form',
+                $this->callback(static function (array $data) use ($expectedFields): bool {
+                    return array_keys($data['errors']) === $expectedFields && $data['product_id'] === null;
+                })
+            );
+
+        $this->controller()->store();
+
+        $this->assertSame(422, $this->response->status());
+        $this->assertNull($this->session->get('flash_success'));
+    }
+
+    /**
+     * @return array<string, array{array<string, mixed>}>
+     */
+    public function badCsrfProvider(): array
+    {
+        return [
+            'jeton absent' => [['name' => 'Pirate', 'category_id' => '1', 'price' => '100', 'stock' => '1']],
+            'jeton faux' => [['name' => 'Pirate', 'category_id' => '1', 'price' => '100', 'stock' => '1', 'csrf_token' => 'deadbeef']],
+            'jeton en tableau' => [['name' => 'Pirate', 'category_id' => '1', 'price' => '100', 'stock' => '1', 'csrf_token' => ['x']]],
+        ];
+    }
+
+    /**
+     * @dataProvider badCsrfProvider
+     *
+     * @param array<string, mixed> $data
+     */
+    public function testStoreWithABadCsrfTokenIsRefused(array $data): void
+    {
+        $this->csrf->token();
+        $this->post($data);
+        $this->db->method('fetchAll')->willReturn($this->categoryList());
+
+        $this->db->expects($this->never())->method('insert');
+        $this->app->expects($this->never())->method('redirect');
+        $this->app->expects($this->once())
+            ->method('render')
+            ->with(
+                'products/form',
+                $this->callback(static function (array $form): bool {
+                    return isset($form['errors']['form']);
+                })
+            );
+
+        $this->controller()->store();
+
+        $this->assertSame(403, $this->response->status());
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function existingProduct(): array
+    {
+        return ['id' => 4, 'category_id' => 2, 'name' => 'Stylo bleu', 'price' => 500, 'stock' => 300];
+    }
+
+    public function testEditRendersTheFormFilledWithTheCurrentValues(): void
+    {
+        $this->db->expects($this->exactly(2))
+            ->method('fetchAll')
+            ->withConsecutive(
+                [$this->logicalAnd($this->stringContains('FROM products'), $this->stringContains('deleted_at IS NULL')), [4]],
+                [$this->stringContains('FROM categories')]
+            )
+            ->willReturnOnConsecutiveCalls([$this->existingProduct()], $this->categoryList());
+
+        $this->app->expects($this->once())
+            ->method('render')
+            ->with('products/form', [
+                'values' => ['name' => 'Stylo bleu', 'category_id' => '2', 'price' => '500', 'stock' => '300'],
+                'errors' => [],
+                'categories' => $this->categoryList(),
+                'csrf_token' => $this->csrf->token(),
+                'product_id' => 4,
+            ]);
+
+        $this->controller()->edit('4');
+    }
+
+    public function testEditUnknownOrDeletedProductIsNotFound(): void
+    {
+        $this->db->method('fetchAll')->willReturn([]);
+
+        $this->app->expects($this->never())->method('render');
+        $this->app->expects($this->once())->method('notFound');
+
+        $this->controller()->edit('9999');
+    }
+
+    public function testUpdateSavesAValidProductThenRedirectsToItsPage(): void
+    {
+        $this->post($this->validForm());
+        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->existingProduct()], $this->categoryList());
+
+        $this->db->expects($this->once())
+            ->method('update')
+            ->with('products', ['category_id' => 2, 'name' => 'Stylo bleu', 'price' => 500, 'stock' => 300], 'id = ? AND deleted_at IS NULL', [4]);
+        $this->app->expects($this->never())->method('render');
+        $this->app->expects($this->once())->method('redirect')->with('/products/4');
+
+        $this->controller()->update('4');
+
+        $this->assertSame('Le produit « Stylo bleu » a été modifié.', $this->session->get('flash_success'));
+    }
+
+    public function testUpdateWithInvalidDataShowsTheFormAgainAndChangesNothing(): void
+    {
+        $this->post(array_merge($this->validForm(), ['price' => 'abc']));
+        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->existingProduct()], $this->categoryList(), $this->categoryList());
+
+        $this->db->expects($this->never())->method('update');
+        $this->app->expects($this->never())->method('redirect');
+        $this->app->expects($this->once())
+            ->method('render')
+            ->with(
+                'products/form',
+                $this->callback(static function (array $data): bool {
+                    return array_keys($data['errors']) === ['price']
+                        && $data['product_id'] === 4
+                        && $data['values']['price'] === 'abc';
+                })
+            );
+
+        $this->controller()->update('4');
+
+        $this->assertSame(422, $this->response->status());
+    }
+
+    /**
+     * @dataProvider badCsrfProvider
+     *
+     * @param array<string, mixed> $data
+     */
+    public function testUpdateWithABadCsrfTokenIsRefused(array $data): void
+    {
+        $this->csrf->token();
+        $this->post($data);
+        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->existingProduct()], $this->categoryList(), $this->categoryList());
+
+        $this->db->expects($this->never())->method('update');
+        $this->app->expects($this->never())->method('redirect');
+        $this->app->expects($this->once())->method('render');
+
+        $this->controller()->update('4');
+
+        $this->assertSame(403, $this->response->status());
+    }
+
+    public function testUpdateUnknownProductIsNotFoundAndChangesNothing(): void
+    {
+        $this->post($this->validForm());
+        $this->db->method('fetchAll')->willReturn([]);
+
+        $this->db->expects($this->never())->method('update');
+        $this->app->expects($this->never())->method('render');
+        $this->app->expects($this->once())->method('notFound');
+
+        $this->controller()->update('9999');
     }
 }
