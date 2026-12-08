@@ -330,6 +330,38 @@ class OrderControllerTest extends TestCase
         $this->controller()->index();
     }
 
+    public function testIndexCountsWithoutJoiningTheCustomerUnlessSearching(): void
+    {
+        $this->auth->login(2, 'Gestionnaire Test', 'gestionnaire');
+        $this->request(['status' => 'livree', 'from' => '2026-12-01']);
+
+        // Sans recherche par nom, le client n'est pas utile pour compter ; la liste, elle, l'affiche toujours.
+        $this->db->expects($this->once())
+            ->method('fetchField')
+            ->with($this->logicalNot($this->stringContains('JOIN customers')), ['livree', '2026-12-01T00:00:00Z'])
+            ->willReturn('3');
+        $this->db->expects($this->once())
+            ->method('fetchAll')
+            ->with($this->stringContains('JOIN customers c ON c.id = o.customer_id'), ['livree', '2026-12-01T00:00:00Z', 10, 0])
+            ->willReturn([]);
+
+        $this->controller()->index();
+    }
+
+    public function testIndexJoinsTheCustomerToCountWhenSearchingByName(): void
+    {
+        $this->auth->login(2, 'Gestionnaire Test', 'gestionnaire');
+        $this->request(['q' => 'Rakoto']);
+
+        $this->db->expects($this->once())
+            ->method('fetchField')
+            ->with($this->stringContains('FROM orders o JOIN customers c ON c.id = o.customer_id WHERE c.name LIKE ?'), ['%Rakoto%'])
+            ->willReturn('2');
+        $this->db->method('fetchAll')->willReturn([]);
+
+        $this->controller()->index();
+    }
+
     public function testIndexOfAManagerListsEveryOrder(): void
     {
         $this->auth->login(2, 'Gestionnaire Test', 'gestionnaire');
