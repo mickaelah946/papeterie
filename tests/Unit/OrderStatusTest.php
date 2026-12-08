@@ -9,9 +9,10 @@ use PHPUnit\Framework\TestCase;
 
 class OrderStatusTest extends TestCase
 {
-    public function testAllStatusesFollowTheLifeOfAnOrder(): void
+    public function testThereAreExactlyThreeStatuses(): void
     {
-        $this->assertSame(['brouillon', 'validee', 'livree', 'annulee'], OrderStatus::all());
+        $this->assertSame(['en_cours', 'livree', 'annulee'], OrderStatus::all());
+        $this->assertCount(3, OrderStatus::all());
     }
 
     /**
@@ -20,11 +21,11 @@ class OrderStatusTest extends TestCase
     public function labelProvider(): array
     {
         return [
-            'brouillon' => ['brouillon', 'Brouillon'],
-            'validée' => ['validee', 'Validée'],
+            'en cours' => ['en_cours', 'En cours'],
             'livrée' => ['livree', 'Livrée'],
             'annulée' => ['annulee', 'Annulée'],
-            'ancien nom' => ['en_cours', ''],
+            'brouillon supprimé' => ['brouillon', ''],
+            'validée supprimée' => ['validee', ''],
             'inconnu' => ['autre', ''],
             'vide' => ['', ''],
             'null' => [null, ''],
@@ -49,10 +50,10 @@ class OrderStatusTest extends TestCase
     public function editableProvider(): array
     {
         return [
-            'brouillon' => ['brouillon', true],
-            'validée' => ['validee', false],
+            'en cours' => ['en_cours', true],
             'livrée' => ['livree', false],
             'annulée' => ['annulee', false],
+            'brouillon supprimé' => ['brouillon', false],
             'inconnu' => ['autre', false],
             'null' => [null, false],
         ];
@@ -63,7 +64,7 @@ class OrderStatusTest extends TestCase
      *
      * @param mixed $status
      */
-    public function testOnlyADraftIsEditable($status, bool $expected): void
+    public function testOnlyAnOrderInProgressIsEditable($status, bool $expected): void
     {
         $this->assertSame($expected, OrderStatus::isEditable($status));
     }
@@ -74,10 +75,10 @@ class OrderStatusTest extends TestCase
     public function nextProvider(): array
     {
         return [
-            'brouillon' => ['brouillon', ['validee', 'annulee']],
-            'validée' => ['validee', ['livree', 'annulee']],
+            'en cours' => ['en_cours', ['livree', 'annulee']],
             'livrée' => ['livree', []],
             'annulée' => ['annulee', []],
+            'brouillon supprimé' => ['brouillon', []],
             'inconnu' => ['autre', []],
             'null' => [null, []],
         ];
@@ -113,19 +114,18 @@ class OrderStatusTest extends TestCase
     public function changeProvider(): array
     {
         return [
-            'valider' => ['brouillon', 'validee', true],
-            'livrer' => ['validee', 'livree', true],
-            'annuler un brouillon' => ['brouillon', 'annulee', true],
-            'annuler une commande validée' => ['validee', 'annulee', true],
-            'sauter la validation' => ['brouillon', 'livree', false],
-            'revenir en arrière' => ['validee', 'brouillon', false],
+            'livrer' => ['en_cours', 'livree', true],
+            'annuler une commande en cours' => ['en_cours', 'annulee', true],
             'annuler une commande livrée' => ['livree', 'annulee', false],
-            'rouvrir une commande annulée' => ['annulee', 'brouillon', false],
-            'même statut' => ['brouillon', 'brouillon', false],
-            'statut de départ inconnu' => ['autre', 'validee', false],
-            'statut d\'arrivée inconnu' => ['brouillon', 'autre', false],
-            'ancien nom' => ['brouillon', 'en_cours', false],
-            'null' => ['brouillon', null, false],
+            'rouvrir une commande livrée' => ['livree', 'en_cours', false],
+            'rouvrir une commande annulée' => ['annulee', 'en_cours', false],
+            'livrer une commande annulée' => ['annulee', 'livree', false],
+            'même statut' => ['en_cours', 'en_cours', false],
+            'statut de départ inconnu' => ['autre', 'livree', false],
+            'statut d\'arrivée inconnu' => ['en_cours', 'autre', false],
+            'ancien statut brouillon' => ['en_cours', 'brouillon', false],
+            'ancien statut validée' => ['en_cours', 'validee', false],
+            'null' => ['en_cours', null, false],
         ];
     }
 
@@ -142,10 +142,10 @@ class OrderStatusTest extends TestCase
 
     public function testActionLabels(): void
     {
-        $this->assertSame('Valider la commande', OrderStatus::actionLabel('validee'));
         $this->assertSame('Marquer comme livrée', OrderStatus::actionLabel('livree'));
         $this->assertSame('Annuler la commande', OrderStatus::actionLabel('annulee'));
-        $this->assertSame('', OrderStatus::actionLabel('brouillon'));
+        $this->assertSame('', OrderStatus::actionLabel('en_cours'));
+        $this->assertSame('', OrderStatus::actionLabel('validee'));
         $this->assertSame('', OrderStatus::actionLabel(null));
     }
 
@@ -156,5 +156,26 @@ class OrderStatusTest extends TestCase
                 $this->assertNotSame('', OrderStatus::actionLabel($to), $from . ' vers ' . $to);
             }
         }
+    }
+
+    /**
+     * La règle de la base (CHECK de schema.sql) et celle du code doivent proposer les mêmes trois statuts.
+     */
+    public function testTheDatabaseConstraintAllowsTheSameStatuses(): void
+    {
+        $schema = file_get_contents(dirname(__DIR__, 2) . '/database/schema.sql');
+        $this->assertIsString($schema);
+
+        if (preg_match("/status\\s+TEXT NOT NULL DEFAULT '([a-z_]+)'\\s+CHECK \\(status IN \\(([^)]*)\\)\\)/", $schema, $found) !== 1) {
+            $this->fail('La règle CHECK du statut est introuvable dans schema.sql');
+        }
+        /** @var array<int, string> $match */
+        $match = $found;
+        $allowed = array_map(static function (string $value): string {
+            return trim($value, " '");
+        }, explode(',', $match[2]));
+
+        $this->assertSame(OrderStatus::all(), $allowed);
+        $this->assertSame(OrderStatus::IN_PROGRESS, $match[1], 'une nouvelle commande est « en cours » par défaut');
     }
 }

@@ -5,41 +5,37 @@ declare(strict_types=1);
 namespace App\Utils;
 
 /**
- * Statuts d'une commande et changements permis entre eux.
+ * Statuts d'une commande et changements permis entre eux. Il y en a trois :
  *
- *   brouillon ──► validée ──► livrée
- *       │            │
- *       └──► annulée ◄┘
+ *   en cours ──► livrée
+ *       │
+ *       └──► annulée
  *
  * « livrée » et « annulée » sont des états finaux : on ne revient jamais en arrière.
- * Seul un brouillon peut être modifié (lignes) ; les autres commandes sont figées.
+ * Seule une commande « en cours » peut être modifiée (lignes) ; les autres sont figées.
  * La base de données refuse aussi toute autre valeur (CHECK dans schema.sql).
  */
 final class OrderStatus
 {
-    public const DRAFT = 'brouillon';
-    public const VALIDATED = 'validee';
+    public const IN_PROGRESS = 'en_cours';
     public const DELIVERED = 'livree';
     public const CANCELLED = 'annulee';
 
     private const LABELS = [
-        self::DRAFT => 'Brouillon',
-        self::VALIDATED => 'Validée',
+        self::IN_PROGRESS => 'En cours',
         self::DELIVERED => 'Livrée',
         self::CANCELLED => 'Annulée',
     ];
 
     /** Texte du bouton qui amène une commande à ce statut. */
     private const ACTIONS = [
-        self::VALIDATED => 'Valider la commande',
         self::DELIVERED => 'Marquer comme livrée',
         self::CANCELLED => 'Annuler la commande',
     ];
 
     /** Pour chaque statut, les statuts vers lesquels on peut passer. */
     private const TRANSITIONS = [
-        self::DRAFT => [self::VALIDATED, self::CANCELLED],
-        self::VALIDATED => [self::DELIVERED, self::CANCELLED],
+        self::IN_PROGRESS => [self::DELIVERED, self::CANCELLED],
         self::DELIVERED => [],
         self::CANCELLED => [],
     ];
@@ -63,7 +59,7 @@ final class OrderStatus
     }
 
     /**
-     * Texte lisible d'un statut (« validee » devient « Validée »). Vide si le statut est inconnu.
+     * Texte lisible d'un statut (« en_cours » devient « En cours »). Vide si le statut est inconnu.
      *
      * @param mixed $status
      */
@@ -73,7 +69,7 @@ final class OrderStatus
     }
 
     /**
-     * Texte du bouton qui amène une commande à ce statut (« Valider la commande »). Vide s'il n'y a pas de bouton.
+     * Texte du bouton qui amène une commande à ce statut (« Marquer comme livrée »). Vide s'il n'y a pas de bouton.
      *
      * @param mixed $status
      */
@@ -83,13 +79,13 @@ final class OrderStatus
     }
 
     /**
-     * Les lignes d'une commande ne se modifient que tant qu'elle est un brouillon.
+     * Les lignes d'une commande ne se modifient que tant qu'elle est « en cours ».
      *
      * @param mixed $status
      */
     public static function isEditable($status): bool
     {
-        return $status === self::DRAFT;
+        return $status === self::IN_PROGRESS;
     }
 
     /**

@@ -41,7 +41,7 @@ $router->group('', function (Router $router) use ($config) {
         $router->get('/products/@id:[0-9]+', [ProductController::class, 'show']);
 
         // Voir les clients, voir, créer et modifier des commandes, et gérer son profil : utilisateur, gestionnaire et administrateur (il faut être connecté).
-        // Un utilisateur ne voit et ne modifie que les commandes qu'il a saisies ; seule une commande « brouillon » se modifie
+        // Un utilisateur ne voit et ne modifie que les commandes qu'il a saisies ; seule une commande « en cours » se modifie
         // (vérifié dans OrderController).
         $router->group('', function (Router $router) {
             $router->get('/customers', [CustomerController::class, 'index']);

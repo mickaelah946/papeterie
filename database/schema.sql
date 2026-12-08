@@ -51,14 +51,14 @@ CREATE TABLE products (
 );
 
 -- Commandes. user_id = l'employé qui a saisi la commande.
--- Statuts : brouillon, puis validee, puis livree ; annulee est possible avant la livraison.
+-- Trois statuts : en_cours (la commande se modifie), puis livree ou annulee (statuts finaux).
 -- Les changements permis sont dans App\Utils\OrderStatus (la base refuse seulement les valeurs inconnues).
 CREATE TABLE orders (
     id          INTEGER PRIMARY KEY,
     customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE RESTRICT,
     user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
-    status      TEXT NOT NULL DEFAULT 'brouillon'
-                CHECK (status IN ('brouillon', 'validee', 'livree', 'annulee')),
+    status      TEXT NOT NULL DEFAULT 'en_cours'
+                CHECK (status IN ('en_cours', 'livree', 'annulee')),
     created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
 

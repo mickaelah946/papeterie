@@ -38,7 +38,7 @@ final class Format
     }
 
     /**
-     * Statut de commande de la base (« validee ») en texte lisible (« Validée »). La liste des statuts est dans OrderStatus.
+     * Statut de commande de la base (« livree ») en texte lisible (« Livrée »). La liste des statuts est dans OrderStatus.
      *
      * @param mixed $value
      */
