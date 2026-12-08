@@ -165,12 +165,12 @@ Le tri, la recherche et le filtre se choisissent dans l'adresse (`?clé=valeur`)
 | Page | Paramètres | Exemple |
 |---|---|---|
 | Clients | `sort` : `name`, `phone`, `email`, `created` ; `dir` : `asc` ou `desc` ; `q` : recherche ; `page` | `/customers?q=lys&sort=name&dir=desc&page=2` |
-| Commandes | `sort` : `id`, `date`, `customer`, `status`, `total` ; `dir` ; `page` | `/orders?sort=total&dir=desc` |
+| Commandes | `sort` : `id`, `date`, `customer`, `status`, `total` ; `dir` ; `q` : nom du client ou numéro ; `status` : `en_cours`, `livree`, `annulee` ; `from`, `to` : dates AAAA-MM-JJ ; `page` | `/orders?status=validee&from=2026-12-01&to=2026-12-07&sort=total&dir=desc` |
 | Produits | `sort` : `category`, `name`, `price` ; `dir` ; `category` : numéro de catégorie | `/products?category=2&sort=price&dir=asc` |
 
 - Dans les tableaux, on clique sur l'en-tête d'une colonne : un premier clic trie par ordre croissant, un second inverse le sens. La flèche indique la colonne triée. Sur la page des produits, ce sont les boutons « Trier par ».
 - Un changement de tri revient à la page 1, mais garde la recherche et le filtre. La pagination garde le tri et la recherche.
-- Les valeurs inconnues sont **ignorées** (jamais d'erreur) et le tri par défaut s'applique. Seules les colonnes de la liste ci-dessus sont acceptées : le texte reçu n'entre jamais dans la requête SQL (`App\Utils\Sorting`).
+- Les valeurs inconnues sont **ignorées** (jamais d'erreur) et le tri par défaut s'applique. Une seule exception : une date fausse ou un début après la fin dans les filtres des commandes donne un message, et la liste s'affiche sans filtre de date. Seules les colonnes de la liste ci-dessus sont acceptées : le texte reçu n'entre jamais dans la requête SQL (`App\Utils\Sorting`).
 - Tri par défaut : clients du plus ancien au plus récent, commandes de la plus récente à la plus ancienne, produits par catégorie puis par nom. Les téléphones et e-mails vides passent toujours en dernier.
 - Quand rien ne correspond, la page l'écrit (« Aucun client ne correspond à … ») et propose de revenir à la liste complète.
 - Le tri par nom ne tient pas compte des majuscules, mais SQLite classe les lettres accentuées après le Z (« École » vient après « Rasoa »).

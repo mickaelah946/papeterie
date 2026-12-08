@@ -6,7 +6,7 @@
 <div class="page-head">
     <div>
         <h1>{{ auth.role == 'utilisateur' ? 'Mes commandes' : 'Commandes' }}</h1>
-        <p class="page-sub">{{ total }} commande{{ total > 1 ? 's' : '' }} · page {{ page }} sur {{ totalPages }}</p>
+        <p class="page-sub">{{ total }} commande{{ total > 1 ? 's' : '' }}{% if filter.active %} trouvée{{ total > 1 ? 's' : '' }}{% endif %} · page {{ page }} sur {{ totalPages }}</p>
     </div>
     <a href="{{ base_url }}orders/new" class="btn">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
@@ -14,7 +14,51 @@
     </a>
 </div>
 
-{% if orders is empty %}
+{# La barre de filtres reste visible tant qu'il y a des commandes ou un filtre en cours (pour pouvoir l'effacer). #}
+{% if total > 0 or filter.active or filter.error %}
+<form method="get" action="{{ base_url }}orders" class="toolbar" role="search">
+    <div class="field field--grow">
+        <label for="q">Rechercher une commande</label>
+        <div class="search">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg>
+            <input id="q" name="q" type="search" maxlength="100" placeholder="N° ou nom du client" value="{{ filter.q }}">
+        </div>
+    </div>
+    <div class="field field--status">
+        <label for="status">Statut</label>
+        <select id="status" name="status">
+            <option value="">Tous les statuts</option>
+            {% for option in statuses %}
+                <option value="{{ option.value }}"{% if filter.status == option.value %} selected{% endif %}>{{ option.label }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    <div class="field field--date">
+        <label for="from">Du</label>
+        <input id="from" name="from" type="date" value="{{ filter.from }}"{% if filter.error %} aria-invalid="true" aria-describedby="filter-error"{% endif %}>
+    </div>
+    <div class="field field--date">
+        <label for="to">Au</label>
+        <input id="to" name="to" type="date" value="{{ filter.to }}"{% if filter.error %} aria-invalid="true" aria-describedby="filter-error"{% endif %}>
+    </div>
+    {# Le tri en cours reste en place quand on filtre. #}
+    {% for name, value in sortParams %}
+        <input type="hidden" name="{{ name }}" value="{{ value }}">
+    {% endfor %}
+    <button type="submit" class="btn btn--secondary">Filtrer</button>
+    {% if (filter.active and orders is not empty) or filter.error %}
+        <a href="{{ base_url }}orders{% if sortParams %}?{{ sortParams|url_encode }}{% endif %}" class="btn btn--secondary">Effacer les filtres</a>
+    {% endif %}
+</form>
+
+{% if filter.error %}
+    <div class="alert alert--error" role="alert" id="filter-error">{{ filter.error }}</div>
+{% endif %}
+{% endif %}
+
+{% if orders is empty and filter.active %}
+    {% include 'partials/no-result.twig' with {message: 'Aucune commande ne correspond aux filtres choisis.', reset_url: base_url ~ 'orders', reset_label: 'Effacer les filtres'} %}
+{% elseif orders is empty %}
     <div class="card">
         <div class="empty">
             <div class="notebook notebook--strip" aria-hidden="true"></div>

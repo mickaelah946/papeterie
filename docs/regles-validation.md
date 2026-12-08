@@ -1,6 +1,6 @@
 # Règles de validation des formulaires
 
-Ce document liste, formulaire par formulaire, ce que le serveur accepte ou refuse et le message affiché. Il couvre les formulaires des **clients**, des **commandes**, de la **période du tableau de bord**, du **changement de rôle** et de la **connexion**. Les formulaires des produits, du profil et de l'inscription sont décrits dans la section « À compléter ».
+Ce document liste, formulaire par formulaire, ce que le serveur accepte ou refuse et le message affiché. Il couvre les formulaires des **clients**, des **commandes**, de la **période du tableau de bord**, des **filtres de la liste des commandes**, du **changement de rôle** et de la **connexion**. Les formulaires des produits, du profil et de l'inscription sont décrits dans la section « À compléter ».
 
 Les messages ci-dessous sont les textes exacts du code. Un test automatique (`tests/Unit/RulesDocumentTest.php`) échoue si un message du code n'est plus dans ce document.
 
@@ -24,6 +24,7 @@ Les messages ci-dessous sont les textes exacts du code. Un test automatique (`te
 | Client (création et modification) | Nom : obligatoire, 100 caractères au plus. Téléphone : facultatif, chiffres, espaces, `+ ( ) . -` seulement, au moins 6 chiffres, 20 caractères au plus. E-mail : facultatif, adresse valide, 150 caractères au plus. Adresse : facultative, 255 caractères au plus. | Sous chaque champ : « Le nom est obligatoire. », « Le nom ne doit pas dépasser 100 caractères. », « Téléphone invalide : chiffres, espaces, +, -, . et parenthèses (au moins 6 chiffres, 20 caractères au plus). », « L'e-mail ne doit pas dépasser 150 caractères. », « L'adresse e-mail n'est pas valide. », « L'adresse ne doit pas dépasser 255 caractères. » |
 | Commande (création et modification) | Client : obligatoire et existant (création seulement, non modifiable ensuite). Au moins une ligne, 50 lignes au plus. Chaque ligne : produit existant, quantité entière de 1 à 9999. Le même produit sur plusieurs lignes : quantités additionnées, 9999 au plus. Le prix n'est jamais lu dans le formulaire. | « Choisissez un client. » sous le client ; « Ajoutez au moins une ligne à la commande. » et « Une commande ne peut pas dépasser 50 lignes. » au-dessus du tableau ; « Produit introuvable. » sous le produit ; « Quantité : un nombre entier de 1 à 9999. » et « Quantité totale de ce produit trop grande (9999 au plus). » sous la quantité |
 | Période du tableau de bord | Deux dates réelles au format AAAA-MM-JJ, début avant fin ou égal, 366 jours au plus dates comprises. | « Les deux dates doivent être des dates valides. », « La date de début doit être avant la date de fin. », « La période ne peut pas dépasser 366 jours. » sous le formulaire |
+| Filtres de la liste des commandes | Recherche : 100 caractères au plus (nom du client ou numéro de commande). Statut : l'un des trois statuts, une autre valeur est ignorée. Dates : deux dates réelles AAAA-MM-JJ, chacune facultative, début avant fin ou égal. | « Une date n'est pas valide (AAAA-MM-JJ). Le filtre par date n'est pas appliqué. », « La date de début doit être avant la date de fin. Le filtre par date n'est pas appliqué. » au-dessus de la liste |
 | Changement de rôle (comptes) | Compte existant, rôle parmi utilisateur, gestionnaire, administrateur, jamais son propre compte. | « Rôle inconnu. », « Vous ne pouvez pas changer votre propre rôle. » |
 | Connexion | E-mail et mot de passe obligatoires ; un e-mail inconnu et un mot de passe faux donnent le même message. | « Saisissez votre adresse e-mail et votre mot de passe. », « Adresse e-mail ou mot de passe incorrect. » |
 
@@ -63,6 +64,18 @@ Formulaire en `GET` : `/dashboard?from=2026-12-01&to=2026-12-07`.
 | Du, Au | Dates réelles au format AAAA-MM-JJ (le 31 février est refusé). Début avant la fin ou égal. 366 jours au plus, dates comprises. | « Les deux dates doivent être des dates valides. »<br>« La date de début doit être avant la date de fin. »<br>« La période ne peut pas dépasser 366 jours. » (sous le formulaire) | `type="date"`, `required` |
 
 Quand la période est refusée, les chiffres affichent la période par défaut (du 1er du mois à aujourd'hui), mais les deux champs gardent ce qui a été saisi.
+
+## Détail : filtres de la liste des commandes
+
+Formulaire en `GET` : `/orders?q=Rakoto&status=livree&from=2026-12-01&to=2026-12-07`. Un utilisateur ne trouve que ses propres commandes, quels que soient les filtres. Les filtres se combinent (ils s'ajoutent) et se gardent dans l'adresse avec le tri et la page.
+
+| Champ | Règles côté serveur | Message d'erreur | Aide du navigateur |
+|---|---|---|---|
+| Recherche | Facultative. 100 caractères au plus (le reste est coupé). Cherche dans le nom du client ; un nombre (`12` ou `#12`) trouve aussi la commande n° 12. `%` et `_` sont des caractères ordinaires. | Aucun | `type="search"`, `maxlength="100"` |
+| Statut | Facultatif. `en_cours`, `livree` ou `annulee`. Toute autre valeur est ignorée (pas de message). | Aucun | Liste déroulante fermée |
+| Du, Au | Facultatives, une seule suffit. Dates réelles au format AAAA-MM-JJ (le 31 février est refusé), jour de début et jour de fin compris. Début avant la fin ou égal. | « Une date n'est pas valide (AAAA-MM-JJ). Le filtre par date n'est pas appliqué. »<br>« La date de début doit être avant la date de fin. Le filtre par date n'est pas appliqué. » (au-dessus de la liste) | `type="date"` |
+
+Quand une date est refusée, la liste est affichée sans filtre de date (les autres filtres restent appliqués) et les champs gardent ce qui a été saisi. Quand rien ne correspond, la page écrit « Aucune commande ne correspond aux filtres choisis. » et propose « Effacer les filtres ». Aucune valeur reçue n'entre dans la requête SQL : le texte des conditions est écrit dans `App\Utils\OrderFilter` et les valeurs sont des paramètres liés.
 
 ## Détail : changement de rôle
 
