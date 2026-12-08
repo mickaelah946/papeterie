@@ -56,6 +56,123 @@
     }
 
     // ------------------------------------------------------------------
+    // Recherche avec délai de déclenchement : la liste se met à jour quand on arrête de taper.
+    // Sans cela, chaque touche enverrait une requête. Ici on attend DELAI_RECHERCHE millisecondes
+    // après la dernière touche : si une autre touche arrive avant, l'attente repart à zéro.
+    // Le formulaire reste utilisable sans JavaScript (bouton « Rechercher » ou « Filtrer », touche Entrée).
+    // Un formulaire est concerné s'il porte data-live-search ; son champ de recherche porte data-live-input.
+    // ------------------------------------------------------------------
+    var DELAI_RECHERCHE = 400;
+    var CLE_FOCUS = 'papeterie-recherche-focus';
+
+    function initRecherche(form) {
+        var champ = form.querySelector('[data-live-input]');
+        if (!champ || typeof URLSearchParams === 'undefined' || typeof FormData === 'undefined') {
+            return;
+        }
+        var delai = parseInt(form.getAttribute('data-live-delay'), 10) || DELAI_RECHERCHE;
+        var minuteur = null;
+        var composition = false;
+        var derniere = champ.value.trim();
+
+        function annuler() {
+            if (minuteur !== null) {
+                window.clearTimeout(minuteur);
+                minuteur = null;
+            }
+        }
+
+        function lancer() {
+            minuteur = null;
+            // Un espace à la fin : on attend la lettre suivante (le serveur retire les espaces autour du texte,
+            // la page rechargée effacerait cet espace et les mots se colleraient).
+            if (/\s$/.test(champ.value)) {
+                return;
+            }
+            // Rien n'a changé depuis la dernière recherche : inutile de recharger la page.
+            var texte = champ.value.trim();
+            if (texte === derniere) {
+                return;
+            }
+            derniere = texte;
+
+            // Les autres champs du formulaire (statut, dates, tri) partent avec la recherche ;
+            // la page n'en fait pas partie, on revient donc à la page 1.
+            var parametres = new URLSearchParams();
+            new FormData(form).forEach(function (valeur, nom) {
+                parametres.append(nom, valeur);
+            });
+
+            // Après le rechargement, le curseur doit revenir dans le champ (voir rendreLeFocus).
+            try {
+                window.sessionStorage.setItem(CLE_FOCUS, champ.id + '|' + Date.now());
+            } catch (e) {
+                // Stockage refusé : la recherche marche, mais le curseur ne revient pas tout seul.
+            }
+
+            // replace : on remplace l'entrée de l'historique au lieu d'en ajouter une par pause,
+            // le bouton « Précédent » ramène à la page d'avant la liste.
+            location.replace(form.action.split('?')[0] + '?' + parametres.toString());
+        }
+
+        function programmer() {
+            annuler();
+            if (!composition) {
+                minuteur = window.setTimeout(lancer, delai);
+            }
+        }
+
+        champ.addEventListener('input', programmer);
+        // Accent ou caractère composé en cours de frappe : on attend la fin de la composition.
+        champ.addEventListener('compositionstart', function () {
+            composition = true;
+            annuler();
+        });
+        champ.addEventListener('compositionend', function () {
+            composition = false;
+            programmer();
+        });
+        // Touche Entrée ou bouton : l'envoi normal prend le relais, on annule l'attente.
+        form.addEventListener('submit', annuler);
+        window.addEventListener('pagehide', annuler);
+    }
+
+    // Après une recherche automatique la page est rechargée : le curseur revient à la fin du texte,
+    // pour pouvoir continuer à taper. Seulement si la recherche vient d'avoir lieu (moins de 5 secondes).
+    function rendreLeFocus() {
+        var memo = null;
+        try {
+            memo = window.sessionStorage.getItem(CLE_FOCUS);
+            window.sessionStorage.removeItem(CLE_FOCUS);
+        } catch (e) {
+            return;
+        }
+        if (!memo) {
+            return;
+        }
+        var morceaux = memo.split('|');
+        var champ = document.getElementById(morceaux[0]);
+        if (!champ || !(Date.now() - parseInt(morceaux[1], 10) < 5000)) {
+            return;
+        }
+        champ.focus();
+        var fin = champ.value.length;
+        try {
+            champ.setSelectionRange(fin, fin);
+        } catch (e) {
+            // Type de champ sans sélection : le curseur reste où le navigateur le met.
+        }
+    }
+
+    var formsRecherche = document.querySelectorAll('form[data-live-search]');
+    for (var r = 0; r < formsRecherche.length; r++) {
+        initRecherche(formsRecherche[r]);
+    }
+    if (formsRecherche.length > 0) {
+        rendreLeFocus();
+    }
+
+    // ------------------------------------------------------------------
     // Formulaire de commande : lignes ajoutées ou retirées, totaux recalculés à l'écran.
     // Le prix affiché n'est qu'une aide : le serveur relit le prix de chaque produit dans la base.
     // ------------------------------------------------------------------
