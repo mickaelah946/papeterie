@@ -65,4 +65,30 @@ class ProductController
             'total' => $total,
         ]);
     }
+
+    /**
+     * Détail d'un produit : catégorie, prix et stock.
+     *
+     * @param int|string $id
+     */
+    public function show($id): void
+    {
+        // L'identifiant est converti en entier et passé en paramètre (?), jamais collé dans le SQL.
+        // Un produit supprimé (deleted_at rempli) est traité comme introuvable.
+        $rows = $this->db->fetchAll(
+            'SELECT p.id, p.name, p.price, p.stock, p.created_at, c.id AS category_id, c.name AS category
+             FROM products p
+             JOIN categories c ON c.id = p.category_id
+             WHERE p.id = ? AND p.deleted_at IS NULL',
+            [(int) $id]
+        );
+
+        // Aucune ligne : on affiche la page 404 (voir services.php).
+        if (count($rows) === 0) {
+            $this->app->notFound();
+            return;
+        }
+
+        $this->app->render('products/show', ['product' => $rows[0]]);
+    }
 }

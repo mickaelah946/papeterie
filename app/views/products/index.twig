@@ -34,7 +34,7 @@
         {% for product in products %}
             <li class="product">
                 <span class="badge badge--tag">{{ product.category }}</span>
-                <h2>{{ product.name }}</h2>
+                <h2><a href="{{ base_url }}products/{{ product.id }}">{{ product.name }}</a></h2>
                 <p class="price">{{ product.price|ar }} <span>Ar</span></p>
             </li>
         {% endfor %}
