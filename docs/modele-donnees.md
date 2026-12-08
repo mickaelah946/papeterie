@@ -38,6 +38,7 @@ erDiagram
         integer category_id FK
         text name
         integer price
+        integer stock
         text created_at
         text deleted_at
     }
@@ -101,6 +102,7 @@ Le rôle « visiteur » n'est pas stocké : un visiteur n'est pas connecté.
 | category_id | INTEGER | obligatoire, clé étrangère vers categories |
 | name | TEXT | obligatoire |
 | price | INTEGER | obligatoire, supérieur ou égal à 0 |
+| stock | INTEGER | obligatoire, défaut 0, supérieur ou égal à 0 |
 | created_at | TEXT | obligatoire |
 | deleted_at | TEXT | vide tant que le produit n'est pas supprimé (suppression logique) |
 
@@ -129,6 +131,7 @@ Le rôle « visiteur » n'est pas stocké : un visiteur n'est pas connecté.
 - **Noms de tables au pluriel** (`orders`, pas `order`), car `ORDER` est un mot réservé du SQL.
 - **Dates en TEXT au format ISO 8601** : SQLite n'a pas de type date.
 - **Prix en nombres entiers** (INTEGER), pour éviter les arrondis des nombres décimaux.
+- **Stock en nombre entier, jamais négatif** (`CHECK (stock >= 0)`) : la base refuse un stock négatif, même si le formulaire est contourné. Les valeurs de stock de `seed.sql` sont inventées, pour les tests. Point ouvert : le stock ne diminue pas automatiquement quand une commande est créée ; à confirmer avec l'enseignant. Attention : SQLite refuse un stock négatif mais accepte du texte (`abc`) dans une colonne `INTEGER` ; le formulaire doit donc vérifier que le stock (et le prix) est bien un nombre entier.
 - **Prix copié dans la ligne de commande** (`unit_price`) : si le prix du produit change plus tard, les anciennes commandes gardent leur montant.
 - **Suppression logique** pour les clients et les produits (colonne `deleted_at`), pour garder l'historique des commandes.
 - **`CASCADE`** seulement pour les lignes d'une commande ; `RESTRICT` ailleurs.
