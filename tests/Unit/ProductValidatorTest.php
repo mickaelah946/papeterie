@@ -33,7 +33,7 @@ class ProductValidatorTest extends TestCase
         $result = ProductValidator::validate($this->input(['stock' => '0']), [2]);
 
         $this->assertSame([], $result['errors']);
-        $this->assertSame(0, $result['data']['stock']);
+        $this->assertSame(0, $result['data']['stock'] ?? null);
     }
 
     public function testLeadingZerosAreAcceptedAndRemoved(): void
@@ -41,8 +41,8 @@ class ProductValidatorTest extends TestCase
         $result = ProductValidator::validate($this->input(['price' => '0500', 'stock' => '007']), [2]);
 
         $this->assertSame([], $result['errors']);
-        $this->assertSame(500, $result['data']['price']);
-        $this->assertSame(7, $result['data']['stock']);
+        $this->assertSame(500, $result['data']['price'] ?? null);
+        $this->assertSame(7, $result['data']['stock'] ?? null);
     }
 
     public function testLimitsAreAccepted(): void
@@ -54,7 +54,7 @@ class ProductValidatorTest extends TestCase
         ]), [2]);
 
         $this->assertSame([], $result['errors']);
-        $this->assertSame(ProductValidator::PRICE_MAX, $result['data']['price']);
+        $this->assertSame(ProductValidator::PRICE_MAX, $result['data']['price'] ?? null);
     }
 
     /**

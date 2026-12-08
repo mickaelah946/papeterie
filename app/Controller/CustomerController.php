@@ -37,7 +37,7 @@ class CustomerController
     private const DEFAULT_SORT = 'created';
     private const DEFAULT_DIR = Sorting::ASC;
 
-    /** @var Engine<object> */
+    /** @var Engine */
     private $app;
 
     /** @var SimplePdo */
@@ -53,7 +53,7 @@ class CustomerController
     private $auth;
 
     /**
-     * @param Engine<object> $app
+     * @param Engine $app
      */
     public function __construct(Engine $app, SimplePdo $db, Flash $flash, CsrfGuard $csrf, Auth $auth)
     {

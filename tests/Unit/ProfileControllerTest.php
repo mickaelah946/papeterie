@@ -247,7 +247,7 @@ class ProfileControllerTest extends TestCase
         $this->controller()->update();
 
         $this->assertSame(422, $this->response->status());
-        $this->assertSame('Rakoto', $this->auth->user()['name']);
+        $this->assertSame('Rakoto', $this->auth->user()['name'] ?? null);
     }
 
     public function testUpdateRefusesAnEmailUsedByAnotherAccount(): void

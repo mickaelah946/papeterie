@@ -261,7 +261,10 @@ class ProductController
      */
     private function categories(): array
     {
-        return $this->db->fetchAll('SELECT id, name FROM categories ORDER BY name');
+        /** @var list<array{id: int|string, name: string}> $rows */
+        $rows = $this->db->fetchAll('SELECT id, name FROM categories ORDER BY name');
+
+        return $rows;
     }
 
     /**
