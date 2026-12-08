@@ -7,19 +7,32 @@ namespace App\Controller;
 use App\Utils\Auth;
 use App\Utils\CsrfGuard;
 use App\Utils\Flash;
+use App\Utils\Format;
 use App\Utils\OrderValidator;
 use App\Utils\Pagination;
 use flight\database\SimplePdo;
 use flight\Engine;
+use flight\util\Collection;
 
 /**
- * Commandes : liste, fiche et création.
+ * Commandes : liste, fiche, création et modification des lignes.
  *
  * Un « utilisateur » ne voit que les commandes qu'il a saisies ; le gestionnaire et l'administrateur voient tout.
  * Une commande d'un autre est traitée comme introuvable (404), pas comme interdite : on ne révèle pas qu'elle existe.
+ * Les mêmes personnes peuvent modifier les lignes d'une commande, tant qu'elle est « en cours ».
+ *
+ * @phpstan-type Catalog array{
+ *     customers: list<array{id: int, name: string}>,
+ *     customerNames: array<int, string>,
+ *     groups: list<array{name: string, products: list<array{id: int, name: string, price: int}>}>,
+ *     prices: array<int, int>
+ * }
  */
 class OrderController
 {
+    /** Seul statut qui permet de modifier les lignes d'une commande (une commande livrée ou annulée est figée). */
+    private const EDITABLE_STATUS = 'en_cours';
+
     /** Nombre de commandes affichées par page. */
     private const PER_PAGE = 10;
 
@@ -107,19 +120,8 @@ class OrderController
             return;
         }
 
-        $rows = $this->db->fetchAll(
-            'SELECT o.id, o.status, o.created_at, o.customer_id, o.user_id,
-                    c.name AS customer_name, (c.deleted_at IS NOT NULL) AS customer_deleted,
-                    u.name AS user_name
-             FROM orders o
-             JOIN customers c ON c.id = o.customer_id
-             JOIN users u ON u.id = o.user_id
-             WHERE o.id = ?',
-            [(int) $id]
-        );
-        $order = $rows[0] ?? null;
-
-        if ($order === null || ($user['role'] === Auth::ROLE_USER && (int) $order['user_id'] !== $user['id'])) {
+        $order = $this->loadOrder((int) $id, $user);
+        if ($order === null) {
             $this->app->notFound();
 
             return;
@@ -143,6 +145,7 @@ class OrderController
             'order' => [
                 'id' => (int) $order['id'],
                 'status' => (string) $order['status'],
+                'editable' => (string) $order['status'] === self::EDITABLE_STATUS,
                 'created_at' => (string) $order['created_at'],
                 'customer_id' => (int) $order['customer_id'],
                 'customer_name' => (string) $order['customer_name'],
@@ -226,14 +229,277 @@ class OrderController
     }
 
     /**
-     * Clients et produits disponibles (non supprimés), sous les formes utiles au formulaire.
+     * Formulaire de modification des lignes, déjà rempli avec la commande. Le client ne change pas.
      *
-     * @return array{
-     *     customers: list<array{id: int, name: string}>,
-     *     customerNames: array<int, string>,
-     *     groups: list<array{name: string, products: list<array{id: int, name: string, price: int}>}>,
-     *     prices: array<int, int>
-     * }
+     * @param string|int $id
+     */
+    public function edit($id): void
+    {
+        $user = $this->auth->user();
+        if ($user === null) {
+            $this->app->redirect('/login');
+
+            return;
+        }
+
+        $order = $this->loadOrder((int) $id, $user);
+        if ($order === null) {
+            $this->app->notFound();
+
+            return;
+        }
+        if ((string) $order['status'] !== self::EDITABLE_STATUS) {
+            $this->renderLocked((int) $order['id'], (string) $order['status']);
+
+            return;
+        }
+
+        $existing = $this->orderLines((int) $order['id']);
+        $rows = [];
+        foreach ($existing as $line) {
+            $rows[] = ['product_id' => $line['product_id'], 'quantity' => (string) $line['quantity']];
+        }
+
+        $this->renderForm(
+            $this->editCatalog($order, $existing),
+            (int) $order['customer_id'],
+            $rows,
+            [],
+            200,
+            $this->editedOrder($order, $existing)
+        );
+    }
+
+    /**
+     * Reçoit le formulaire de modification : mêmes contrôles qu'à la création, puis les lignes sont remplacées
+     * dans une transaction. Le total n'est stocké nulle part : il est recalculé à partir des lignes à chaque affichage.
+     *
+     * @param string|int $id
+     */
+    public function update($id): void
+    {
+        $user = $this->auth->user();
+        if ($user === null) {
+            $this->app->redirect('/login');
+
+            return;
+        }
+
+        $order = $this->loadOrder((int) $id, $user);
+        if ($order === null) {
+            $this->app->notFound();
+
+            return;
+        }
+        if ((string) $order['status'] !== self::EDITABLE_STATUS) {
+            $this->renderLocked((int) $order['id'], (string) $order['status']);
+
+            return;
+        }
+
+        $orderId = (int) $order['id'];
+        $customerId = (int) $order['customer_id'];
+        $existing = $this->orderLines($orderId);
+        $catalog = $this->editCatalog($order, $existing);
+        $shown = $this->editedOrder($order, $existing);
+
+        $input = $this->app->request()->data->getData();
+        $input['customer_id'] = (string) $customerId; // le client d'une commande ne change pas : celui du formulaire est ignoré
+        $result = OrderValidator::validate($input, $catalog['prices'], $catalog['customerNames']);
+
+        if (!$this->csrf->isValid($input['csrf_token'] ?? null)) {
+            $errors = ['form' => 'Le formulaire a expiré. Veuillez le renvoyer.'];
+            $this->renderForm($catalog, $customerId, $result['rows'], $errors, 403, $shown);
+
+            return;
+        }
+
+        if ($result['errors'] !== []) {
+            $this->renderForm($catalog, $customerId, $result['rows'], $result['errors'], 422, $shown);
+
+            return;
+        }
+
+        $lines = $result['lines'];
+        $saved = $this->db->transaction(function (SimplePdo $db) use ($orderId, $lines): bool {
+            // Cette instruction prend le verrou d'écriture et vérifie le statut en même temps : si la commande vient
+            // d'être livrée ou annulée par quelqu'un d'autre, aucune ligne n'est touchée.
+            if ($db->update('orders', ['status' => self::EDITABLE_STATUS], 'id = ? AND status = ?', [$orderId, self::EDITABLE_STATUS]) === 0) {
+                return false;
+            }
+
+            $db->delete('order_lines', 'order_id = ?', [$orderId]);
+
+            $rows = [];
+            foreach ($lines as $line) {
+                $rows[] = [
+                    'order_id' => $orderId,
+                    'product_id' => $line['product_id'],
+                    'quantity' => $line['quantity'],
+                    'unit_price' => $line['unit_price'], // prix d'origine pour un produit déjà commandé, prix du jour sinon
+                ];
+            }
+            $db->insert('order_lines', $rows);
+
+            return true;
+        });
+
+        if (!$saved) {
+            $this->renderLocked($orderId, (string) $this->db->fetchField('SELECT status FROM orders WHERE id = ?', [$orderId]));
+
+            return;
+        }
+
+        $total = 0;
+        foreach ($lines as $line) {
+            $total += $line['quantity'] * $line['unit_price'];
+        }
+
+        $this->flash->set('La commande n°' . $orderId . ' a été modifiée. Nouveau total : ' . Format::money($total) . ' Ar.');
+        $this->app->redirect('/orders/' . $orderId);
+    }
+
+    /**
+     * La commande (avec son client et la personne qui l'a saisie), ou null si elle n'existe pas
+     * ou si un « utilisateur » demande la commande de quelqu'un d'autre.
+     *
+     * @param array{id: int, name: string, role: string} $user
+     *
+     * @return array<string, mixed>|null
+     */
+    private function loadOrder(int $id, array $user): ?array
+    {
+        $rows = $this->db->fetchAll(
+            'SELECT o.id, o.status, o.created_at, o.customer_id, o.user_id,
+                    c.name AS customer_name, (c.deleted_at IS NOT NULL) AS customer_deleted,
+                    u.name AS user_name
+             FROM orders o
+             JOIN customers c ON c.id = o.customer_id
+             JOIN users u ON u.id = o.user_id
+             WHERE o.id = ?',
+            [$id]
+        );
+        $order = $rows[0] ?? null;
+
+        if ($order === null || ($user['role'] === Auth::ROLE_USER && (int) $order['user_id'] !== $user['id'])) {
+            return null;
+        }
+
+        return $order instanceof Collection ? $order->getData() : $order;
+    }
+
+    /**
+     * Les lignes enregistrées d'une commande.
+     *
+     * @return list<array{product_id: int, name: string, quantity: int, unit_price: int}>
+     */
+    private function orderLines(int $orderId): array
+    {
+        $lines = [];
+        foreach ($this->db->fetchAll(
+            'SELECT l.product_id, p.name, l.quantity, l.unit_price
+             FROM order_lines l
+             JOIN products p ON p.id = l.product_id
+             WHERE l.order_id = ?
+             ORDER BY l.id',
+            [$orderId]
+        ) as $row) {
+            $lines[] = [
+                'product_id' => (int) $row['product_id'],
+                'name' => (string) $row['name'],
+                'quantity' => (int) $row['quantity'],
+                'unit_price' => (int) $row['unit_price'],
+            ];
+        }
+
+        return $lines;
+    }
+
+    /**
+     * Ce que le formulaire de modification rappelle de la commande : numéro, client, total enregistré.
+     *
+     * @param array<string, mixed> $order
+     * @param list<array{product_id: int, name: string, quantity: int, unit_price: int}> $existing
+     *
+     * @return array{id: int, customer_name: string, total: int}
+     */
+    private function editedOrder(array $order, array $existing): array
+    {
+        $total = 0;
+        foreach ($existing as $line) {
+            $total += $line['quantity'] * $line['unit_price'];
+        }
+
+        return ['id' => (int) $order['id'], 'customer_name' => (string) $order['customer_name'], 'total' => $total];
+    }
+
+    /**
+     * Produits proposés quand on modifie une commande : le catalogue du jour, sauf que
+     *  - un produit déjà dans la commande garde le prix de la commande (le prix du catalogue a pu changer depuis) ;
+     *  - un produit déjà dans la commande reste proposé même s'il a été retiré du catalogue depuis.
+     * Le client est fixe : seul celui de la commande est connu.
+     *
+     * @param array<string, mixed> $order
+     * @param list<array{product_id: int, name: string, quantity: int, unit_price: int}> $existing
+     *
+     * @return Catalog
+     */
+    private function editCatalog(array $order, array $existing): array
+    {
+        $products = $this->products();
+        $groups = $products['groups'];
+        $prices = $products['prices'];
+
+        // Prix de la commande par produit (si un produit apparaît deux fois, la première ligne fait foi).
+        $ordered = [];
+        foreach ($existing as $line) {
+            if (!isset($ordered[$line['product_id']])) {
+                $ordered[$line['product_id']] = $line;
+            }
+        }
+
+        $listed = [];
+        foreach ($groups as $g => $group) {
+            foreach ($group['products'] as $p => $product) {
+                $listed[$product['id']] = true;
+                if (isset($ordered[$product['id']])) {
+                    $groups[$g]['products'][$p]['price'] = $ordered[$product['id']]['unit_price'];
+                }
+            }
+        }
+
+        $removed = [];
+        foreach ($ordered as $productId => $line) {
+            $prices[$productId] = $line['unit_price'];
+            if (!isset($listed[$productId])) {
+                $removed[] = ['id' => $productId, 'name' => $line['name'] . ' (retiré du catalogue)', 'price' => $line['unit_price']];
+            }
+        }
+        if ($removed !== []) {
+            $groups[] = ['name' => 'Retirés du catalogue', 'products' => $removed];
+        }
+
+        return [
+            'customers' => [],
+            'customerNames' => [(int) $order['customer_id'] => (string) $order['customer_name']],
+            'groups' => $groups,
+            'prices' => $prices,
+        ];
+    }
+
+    /**
+     * Page « modification impossible » : la commande n'est plus « en cours ».
+     */
+    private function renderLocked(int $orderId, string $status): void
+    {
+        $this->app->response()->status(403);
+        $this->app->render('orders/locked', ['order' => ['id' => $orderId, 'status' => $status]]);
+    }
+
+    /**
+     * Clients et produits disponibles (non supprimés), sous les formes utiles au formulaire de création.
+     *
+     * @return Catalog
      */
     private function catalog(): array
     {
@@ -244,6 +510,21 @@ class OrderController
             $customerNames[(int) $row['id']] = (string) $row['name'];
         }
 
+        $products = $this->products();
+
+        return ['customers' => $customers, 'customerNames' => $customerNames, 'groups' => $products['groups'], 'prices' => $products['prices']];
+    }
+
+    /**
+     * Produits non supprimés, groupés par catégorie, et leurs prix du jour.
+     *
+     * @return array{
+     *     groups: list<array{name: string, products: list<array{id: int, name: string, price: int}>}>,
+     *     prices: array<int, int>
+     * }
+     */
+    private function products(): array
+    {
         $groups = [];
         $prices = [];
         $current = -1;
@@ -262,15 +543,16 @@ class OrderController
             $prices[(int) $row['id']] = (int) $row['price'];
         }
 
-        return ['customers' => $customers, 'customerNames' => $customerNames, 'groups' => $groups, 'prices' => $prices];
+        return ['groups' => $groups, 'prices' => $prices];
     }
 
     /**
-     * @param array{customers: list<array{id: int, name: string}>, customerNames: array<int, string>, groups: list<array{name: string, products: list<array{id: int, name: string, price: int}>}>, prices: array<int, int>} $catalog
+     * @param Catalog $catalog
      * @param list<array{product_id: int|null, quantity: string}> $rows Lignes à afficher (vide : lignes vides de départ)
      * @param array<string, string> $errors
+     * @param array{id: int, customer_name: string, total: int}|null $order La commande qu'on modifie (null : création)
      */
-    private function renderForm(array $catalog, ?int $customerId, array $rows, array $errors, int $status = 200): void
+    private function renderForm(array $catalog, ?int $customerId, array $rows, array $errors, int $status = 200, ?array $order = null): void
     {
         if ($status !== 200) {
             $this->app->response()->status($status);
@@ -308,6 +590,7 @@ class OrderController
         $this->app->render('orders/form', [
             'customers' => $catalog['customers'],
             'groups' => $catalog['groups'],
+            'order' => $order,
             'values' => ['customer_id' => $customerId, 'lines' => $lines],
             'errors' => $errors,
             'summary' => [

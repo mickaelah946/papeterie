@@ -137,10 +137,13 @@ Le menu en haut de chaque page s'adapte au profil et indique le profil courant. 
 | Clients : créer, modifier, supprimer | `/customers/new`, `/customers/N/edit` | | | ✔ | ✔ |
 | Commandes : voir | `/orders`, `/orders/N` | | les siennes | toutes | toutes |
 | Commandes : créer | `/orders/new` | | ✔ | ✔ | ✔ |
+| Commandes : modifier les lignes (seulement si elle est « En cours ») | `/orders/N/edit` | | les siennes | toutes | toutes |
 | Tableau de bord (chiffre d'affaires, ventes) | `/dashboard` | | | ✔ | ✔ |
 | Comptes et rôles | `/accounts` | | | | ✔ |
 
 Un visiteur qui ouvre une page protégée est renvoyé vers la connexion ; une personne connectée sans le droit voit la page « Accès refusé ». Le nouveau rôle d'un compte s'applique à sa prochaine connexion.
+
+**Modifier une commande.** On peut changer les produits et les quantités, jamais le client. Une commande livrée ou annulée est figée (page « Modification impossible »). Le total n'est pas stocké : il est recalculé à partir des lignes, à l'écran pendant la saisie et sur le serveur à l'enregistrement. Les prix ne viennent jamais du formulaire : un produit déjà dans la commande garde le prix de la commande (même si le catalogue a changé depuis), un produit ajouté prend le prix du jour.
 
 ## Structure du projet
 
