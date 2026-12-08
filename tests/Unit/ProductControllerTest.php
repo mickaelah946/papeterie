@@ -24,7 +24,7 @@ class ProductControllerTest extends TestCase
     {
         $this->app = $this->getMockBuilder(Engine::class)
             ->disableOriginalConstructor()
-            ->addMethods(['render', 'request'])
+            ->addMethods(['render', 'request', 'notFound'])
             ->getMock();
 
         $this->db = $this->getMockBuilder(SimplePdo::class)
@@ -138,5 +138,62 @@ class ProductControllerTest extends TestCase
             }));
 
         (new ProductController($this->app, $this->db))->index();
+    }
+
+    public function testShowRendersTheProduct(): void
+    {
+        $product = [
+            'id' => 3, 'name' => 'Stylo bleu', 'price' => 500, 'stock' => 300,
+            'created_at' => '2026-12-01T09:00:00Z', 'category_id' => 2, 'category' => 'Stylos et crayons',
+        ];
+        $this->db->expects($this->once())
+            ->method('fetchAll')
+            ->with($this->logicalAnd($this->stringContains('p.id = ?'), $this->stringContains('p.deleted_at IS NULL')), [3])
+            ->willReturn([$product]);
+
+        $this->app->expects($this->never())->method('notFound');
+        $this->app->expects($this->once())
+            ->method('render')
+            ->with('products/show', ['product' => $product]);
+
+        (new ProductController($this->app, $this->db))->show('3');
+    }
+
+    public function testShowUnknownOrDeletedProductIsNotFound(): void
+    {
+        // Aucune ligne : l'identifiant n'existe pas, ou le produit est supprimé (deleted_at rempli).
+        $this->db->method('fetchAll')->willReturn([]);
+
+        $this->app->expects($this->never())->method('render');
+        $this->app->expects($this->once())->method('notFound');
+
+        (new ProductController($this->app, $this->db))->show('9999');
+    }
+
+    /**
+     * @return array<string, array{string|int, int}>
+     */
+    public function idProvider(): array
+    {
+        return [
+            'texte numérique' => ['12', 12],
+            'zéros devant' => ['007', 7],
+            'entier' => [5, 5],
+        ];
+    }
+
+    /**
+     * @dataProvider idProvider
+     *
+     * @param string|int $id
+     */
+    public function testShowSendsTheIdAsAnIntegerParameter($id, int $expected): void
+    {
+        $this->db->expects($this->once())
+            ->method('fetchAll')
+            ->with($this->anything(), [$expected])
+            ->willReturn([]);
+
+        (new ProductController($this->app, $this->db))->show($id);
     }
 }
