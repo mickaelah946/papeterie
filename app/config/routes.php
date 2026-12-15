@@ -13,6 +13,7 @@ use App\Controller\AuthController;
 use App\Controller\CustomerController;
 use App\Controller\DashboardController;
 use App\Controller\HomeController;
+use App\Controller\JournalController;
 use App\Controller\OrderController;
 use App\Controller\PostController;
 use App\Controller\ProductController;
@@ -59,10 +60,12 @@ $router->group('', function (Router $router) use ($config) {
             $router->post('/profile/password', [ProfileController::class, 'changePassword']);
         }, [LoggedInMiddleware::class]);
 
-        // Gérer les comptes et les rôles : administrateur seulement.
+        // Gérer les comptes et les rôles, et lire le journal des actions sensibles : administrateur seulement.
         $router->group('', function (Router $router) {
             $router->get('/accounts', [AccountController::class, 'index']);
             $router->post('/accounts/@id:[0-9]+/role', [AccountController::class, 'updateRole']);
+
+            $router->get('/admin/journal', [JournalController::class, 'index']);
         }, [AdminMiddleware::class]);
 
         // Créer, modifier, supprimer un client, créer ou modifier un produit, changer le statut d'une commande (valider, livrer, annuler)

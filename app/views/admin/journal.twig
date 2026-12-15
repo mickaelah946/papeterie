@@ -1,0 +1,97 @@
+{% extends 'layout.twig' %}
+
+{% block title %}Journal des actions sensibles — Papeterie{% endblock %}
+
+{% block body %}
+<div class="page-head">
+    <div>
+        <h1>Journal des actions sensibles</h1>
+        <p class="page-sub">{{ total }} ligne{{ total > 1 ? 's' : '' }}{% if filter.active %} trouvée{{ total > 1 ? 's' : '' }}{% endif %} · page {{ page }} sur {{ totalPages }} · réservé aux administrateurs</p>
+    </div>
+</div>
+
+{# La barre de filtres reste visible tant qu'il y a des lignes ou un filtre en cours (pour pouvoir l'effacer). #}
+{% if total > 0 or filter.active or filter.error %}
+<form method="get" action="{{ base_url }}admin/journal" class="toolbar" role="search">
+    <div class="field field--status">
+        <label for="action">Action</label>
+        <select id="action" name="action">
+            <option value="">Toutes les actions</option>
+            {% for option in actions %}
+                <option value="{{ option.value }}"{% if filter.action == option.value %} selected{% endif %}>{{ option.label }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    <div class="field field--status">
+        <label for="user">Personne</label>
+        <select id="user" name="user">
+            <option value="">Toutes les personnes</option>
+            {% for person in users %}
+                <option value="{{ person.id }}"{% if filter.user == person.id %} selected{% endif %}>{{ person.name }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    <div class="field field--date">
+        <label for="from">Du</label>
+        <input id="from" name="from" type="date" value="{{ filter.from }}"{% if filter.error %} aria-invalid="true" aria-describedby="filter-error"{% endif %}>
+    </div>
+    <div class="field field--date">
+        <label for="to">Au</label>
+        <input id="to" name="to" type="date" value="{{ filter.to }}"{% if filter.error %} aria-invalid="true" aria-describedby="filter-error"{% endif %}>
+    </div>
+    <button type="submit" class="btn btn--secondary">Filtrer</button>
+    {% if (filter.active and entries is not empty) or filter.error %}
+        <a href="{{ base_url }}admin/journal" class="btn btn--secondary">Effacer les filtres</a>
+    {% endif %}
+</form>
+
+{% if filter.error %}
+    <div class="alert alert--error" role="alert" id="filter-error">{{ filter.error }}</div>
+{% endif %}
+{% endif %}
+
+{% if entries is empty and (filter.active or filter.error) %}
+    {% include 'partials/no-result.twig' with {message: 'Aucune ligne du journal ne correspond aux filtres choisis.', reset_url: base_url ~ 'admin/journal', reset_label: 'Effacer les filtres'} %}
+{% elseif entries is empty %}
+    <div class="card">
+        <div class="empty">
+            <div class="notebook notebook--strip" aria-hidden="true"></div>
+            <div class="empty__body">
+                <h2>Le journal est vide</h2>
+                <p>Une ligne apparaît ici à chaque connexion échouée, changement de rôle ou suppression.</p>
+            </div>
+        </div>
+    </div>
+{% else %}
+    <div class="card card--flush">
+        <div class="table-wrap">
+            <table class="table table--wide">
+                <thead>
+                    <tr>
+                        <th scope="col">Date et heure</th>
+                        <th scope="col">Action</th>
+                        <th scope="col">Personne</th>
+                        <th scope="col">Cible</th>
+                        <th scope="col">Détail</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for entry in entries %}
+                        <tr>
+                            <td class="muted nowrap">{{ entry.at|datetime_fr }}</td>
+                            <td class="nowrap"><strong>{{ entry.action }}</strong></td>
+                            <td>{% if entry.user_name is not null %}{{ entry.user_name }}{% else %}<span class="muted">Personne (non connecté)</span>{% endif %}</td>
+                            <td class="nowrap">{{ entry.target }}</td>
+                            <td>{{ entry.detail }}</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <div class="table-footer">
+            <span>Lignes {{ first }} à {{ last }} sur {{ total }}</span>
+            {% include 'partials/pagination.twig' with {path: 'admin/journal'} %}
+        </div>
+    </div>
+{% endif %}
+{% endblock %}
