@@ -3,7 +3,7 @@
 {% block title %}Commande #{{ order.id }} — Papeterie{% endblock %}
 
 {% block body %}
-<p class="back-link"><a href="{{ base_url }}orders">← {{ auth.role == 'utilisateur' ? 'Mes commandes' : 'Toutes les commandes' }}</a></p>
+{% include 'partials/breadcrumb.twig' with {items: [{label: auth.role == 'utilisateur' ? 'Mes commandes' : 'Commandes', url: 'orders'}, {label: 'Commande #' ~ order.id}]} %}
 
 {% if error %}
     <div class="alert alert--error" role="alert">

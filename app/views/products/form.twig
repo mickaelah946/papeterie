@@ -8,7 +8,11 @@
 {% set editing = product_id is not null %}
 {% set back_url = base_url ~ 'products' ~ (editing ? '/' ~ product_id : '') %}
 
-<p class="back-link"><a href="{{ base_url }}products">← Tous les produits</a></p>
+{% if editing %}
+{% include 'partials/breadcrumb.twig' with {items: [{label: 'Produits', url: 'products'}, {label: 'Fiche', url: 'products/' ~ product_id}, {label: 'Modifier'}]} %}
+{% else %}
+{% include 'partials/breadcrumb.twig' with {items: [{label: 'Produits', url: 'products'}, {label: 'Nouveau produit'}]} %}
+{% endif %}
 
 <div class="card card--auth">
     <h1 class="card__title--lg">{{ editing ? 'Modifier le produit' : 'Nouveau produit' }}</h1>

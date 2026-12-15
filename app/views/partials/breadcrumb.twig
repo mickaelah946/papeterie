@@ -1,0 +1,13 @@
+{# Fil d'Ariane. Utilisation : {% include 'partials/breadcrumb.twig' with {items: [{label: 'Clients', url: 'customers'}, {label: 'Rakoto'}]} %}
+   Chaque élément a un « label » ; « url » (relative à base_url) est absent pour la page courante. #}
+<nav class="breadcrumb" aria-label="Fil d'Ariane">
+    <ol>
+        {% for item in items %}
+            {% if loop.last or item.url is not defined %}
+                <li aria-current="page">{{ item.label }}</li>
+            {% else %}
+                <li><a href="{{ base_url }}{{ item.url }}">{{ item.label }}</a></li>
+            {% endif %}
+        {% endfor %}
+    </ol>
+</nav>

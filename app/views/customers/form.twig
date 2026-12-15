@@ -8,7 +8,11 @@
 {% set editing = customer_id is not null %}
 {% set back_url = base_url ~ 'customers' ~ (editing ? '/' ~ customer_id : '') %}
 
-<p class="back-link"><a href="{{ base_url }}customers">← Tous les clients</a></p>
+{% if editing %}
+{% include 'partials/breadcrumb.twig' with {items: [{label: 'Clients', url: 'customers'}, {label: 'Fiche', url: 'customers/' ~ customer_id}, {label: 'Modifier'}]} %}
+{% else %}
+{% include 'partials/breadcrumb.twig' with {items: [{label: 'Clients', url: 'customers'}, {label: 'Nouveau client'}]} %}
+{% endif %}
 
 <div class="card card--auth">
     <h1 class="card__title--lg">{{ editing ? 'Modifier le client' : 'Nouveau client' }}</h1>

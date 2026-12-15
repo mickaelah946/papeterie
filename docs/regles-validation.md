@@ -1,6 +1,6 @@
 # Règles de validation des formulaires
 
-Ce document liste, formulaire par formulaire, ce que le serveur accepte ou refuse et le message affiché. Il couvre les formulaires des **clients**, des **commandes**, de la **période du tableau de bord**, des **filtres de la liste des commandes**, du **changement de rôle** et de la **connexion**. Les formulaires des produits, du profil et de l'inscription sont décrits dans la section « À compléter ».
+Ce document liste, formulaire par formulaire, ce que le serveur accepte ou refuse et le message affiché. Il couvre les formulaires des **clients**, des **commandes**, de la **période du tableau de bord**, des **filtres de la liste des commandes**, du **changement de rôle** et de la **connexion**. Les formulaires des produits, de l'inscription et du profil sont décrits dans la section « Détail : produit, inscription et profil ».
 
 Les messages ci-dessous sont les textes exacts du code. Un test automatique (`tests/Unit/RulesDocumentTest.php`) échoue si un message du code n'est plus dans ce document.
 
@@ -100,8 +100,17 @@ Après une erreur, l'e-mail est conservé dans le champ, jamais le mot de passe.
 | Situation | Message | Code |
 |---|---|---|
 | Jeton de formulaire absent ou faux (clients, commandes, comptes, connexion) | « Le formulaire a expiré. Veuillez le renvoyer. » | 403 |
-| Confirmation de suppression d'un client avec un jeton faux | « Le formulaire a expiré. Veuillez confirmer à nouveau. » | 403 |
+| Confirmation de suppression d'un client ou d'un produit (logique ou définitive) avec un jeton faux | « Le formulaire a expiré. Veuillez confirmer à nouveau. » | 403 |
+| Suppression définitive d'un client encore utilisé par des commandes | « Suppression définitive impossible : N commande(s) utilise(nt) encore ce client. Il reste supprimé seulement de la liste (suppression logique). » | 409 |
+| Suppression définitive d'un produit encore utilisé par des lignes de commande | « Suppression définitive impossible : N ligne(s) de commande utilise(nt) encore ce produit. Il reste supprimé seulement du catalogue (suppression logique). » | 409 |
 
-## À compléter
+## Détail : produit, inscription et profil
 
-Les formulaires du **produit**, du **profil** et de l'**inscription** (étape 4 du binôme) suivent le même modèle : une ligne par champ avec ses règles et son message. Ils seront ajoutés à ce document avec la même vérification automatique.
+Ces trois formulaires suivent le même modèle (validation serveur, erreur sous le champ, saisie conservée, jeton CSRF). Leurs règles sont aussi dans le tableau de l'étape 4 du fichier de suivi du niveau 2.
+
+| Formulaire | Règles côté serveur | Messages d'erreur |
+|---|---|---|
+| Produit (création et modification, gestionnaire et administrateur) | Nom obligatoire, 100 caractères au plus. Catégorie qui existe. Prix : nombre entier de 1 à 10 000 000 Ar. Stock : nombre entier de 0 à 1 000 000. | « Le nom est obligatoire. », « Choisissez une catégorie. », « Le prix est obligatoire. », « Le prix doit être un nombre entier (chiffres seulement, sans espace, virgule ni signe). », « Le stock est obligatoire (0 si le produit est en rupture). », « Le stock doit être un nombre entier (chiffres seulement, sans espace, virgule ni signe). » |
+| Inscription | Nom obligatoire (100 caractères au plus). E-mail valide (150 caractères au plus), pas déjà utilisé. Mot de passe de 8 caractères au moins, 72 octets au plus. Confirmation identique. Le rôle n'est jamais lu : le compte est toujours « utilisateur ». | « Le nom est obligatoire. », « Le mot de passe est obligatoire. », « Les deux mots de passe ne sont pas identiques. » (les autres messages sont dans `RegistrationValidator`) |
+| Profil : nom et e-mail | Nom obligatoire, 100 caractères au plus. E-mail obligatoire, valide, 150 caractères au plus, pas déjà pris par un autre compte. Seules les colonnes `name` et `email` sont écrites : le rôle n'est jamais modifiable ici. | « Le nom est obligatoire. » (les autres messages sont dans `ProfileValidator`) |
+| Profil : mot de passe | Mot de passe actuel rempli et correct. Nouveau mot de passe : mêmes règles que l'inscription, et différent de l'ancien. Confirmation identique. Les mots de passe ne sont jamais réaffichés. | « Saisissez votre mot de passe actuel. », « Le nouveau mot de passe est obligatoire. », « Les deux mots de passe ne sont pas identiques. » (les autres messages sont dans `ProfileValidator`) |

@@ -1,0 +1,14 @@
+{% extends 'layout.twig' %}
+
+{% block title %}Erreur — Papeterie{% endblock %}
+
+{% block page_class %} page--form{% endblock %}
+
+{% block body %}
+<div class="card">
+    <h1 class="card__title--lg">Un problème est survenu</h1>
+    <p>Nous n'avons pas pu terminer votre demande. Rien n'a été perdu de ce que vous avez déjà enregistré.</p>
+    <p>Réessayez dans un instant. Si le problème continue, prévenez l'administrateur.</p>
+    <p class="mb-0"><a href="{{ base_url }}products">← Retour au catalogue</a></p>
+</div>
+{% endblock %}

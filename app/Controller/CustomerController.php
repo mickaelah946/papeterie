@@ -14,6 +14,7 @@ use App\Utils\Pagination;
 use App\Utils\Sorting;
 use flight\database\SimplePdo;
 use flight\Engine;
+use PDOException;
 
 /**
  * Clients : liste (recherche, tri, pagination), détail, création, modification et suppression (étape 6).
@@ -309,6 +310,67 @@ class CustomerController
 
         $this->flash->set('Le client « ' . (string) $customer['name'] . ' » a été supprimé.');
         $this->app->redirect('/customers');
+    }
+
+    /**
+     * Suppression définitive (administrateur seulement : route dans le groupe AdminMiddleware).
+     * La ligne est effacée pour toujours (DELETE). Règle des données liées : on bloque si une commande existe encore
+     * pour ce client (la base le refuse aussi avec ON DELETE RESTRICT). Le client reste alors seulement supprimé
+     * logiquement, et ses commandes gardent leur historique.
+     *
+     * @param string|int $id
+     */
+    public function purge($id): void
+    {
+        $customer = $this->findCustomer($id);
+        if ($customer === null) {
+            $this->app->notFound();
+            return;
+        }
+
+        $input = $this->app->request()->data->getData();
+        if (!$this->csrf->isValid($input['csrf_token'] ?? null)) {
+            $this->renderDelete($customer, 'Le formulaire a expiré. Veuillez confirmer à nouveau.', 403);
+
+            return;
+        }
+
+        $customerId = (int) $customer['id'];
+        $orders = (int) $this->db->fetchField('SELECT COUNT(*) FROM orders WHERE customer_id = ?', [$customerId]);
+        if ($orders > 0) {
+            $this->renderDelete($customer, $this->blockedMessage($orders), 409);
+
+            return;
+        }
+
+        try {
+            $user = $this->auth->user();
+            $actorId = $user !== null ? $user['id'] : null;
+            $this->db->transaction(function (SimplePdo $db) use ($customer, $customerId, $actorId): void {
+                $db->delete('customers', 'id = ?', [$customerId]);
+                $this->audit->record(
+                    AuditLog::DELETE_HARD,
+                    $actorId,
+                    AuditLog::TARGET_CUSTOMER,
+                    $customerId,
+                    'Client « ' . (string) $customer['name'] . ' »'
+                );
+            });
+        } catch (PDOException $e) {
+            // Une commande a été créée entre-temps : la clé étrangère (RESTRICT) refuse l'effacement.
+            $this->renderDelete($customer, $this->blockedMessage(1), 409);
+
+            return;
+        }
+
+        $this->flash->set('Le client « ' . (string) $customer['name'] . ' » a été supprimé définitivement.');
+        $this->app->redirect('/customers');
+    }
+
+    private function blockedMessage(int $orders): string
+    {
+        return 'Suppression définitive impossible : ' . $orders . ($orders > 1 ? ' commandes utilisent' : ' commande utilise')
+            . ' encore ce client. Il reste supprimé seulement de la liste (suppression logique).';
     }
 
     /**

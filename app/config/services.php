@@ -119,6 +119,25 @@ $app->map('forbidden', function () use ($app, $twig) {
     $app->halt(403, $twig->render('errors/403.twig'));
 });
 
+// Page 500 : en production, une erreur inattendue affiche un message simple, sans aucun détail technique
+// (pas de fichier, de ligne ni de requête SQL). Le détail complet est écrit dans app/log (journal de Tracy).
+// En mode debug, on garde la page de Tracy pour que le développeur voie l'erreur.
+if (!$config->isDebug()) {
+    $app->map('error', function (Throwable $exception) use ($app, $twig) {
+        Debugger::log($exception, Debugger::EXCEPTION);
+
+        try {
+            $html = $twig->render('errors/500.twig');
+        } catch (Throwable $renderError) {
+            // Même la page d'erreur a échoué : texte brut, toujours sans détail technique.
+            $html = '<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8"><title>Erreur</title></head>'
+                . '<body><h1>Un problème est survenu</h1><p>Réessayez dans un instant.</p></body></html>';
+        }
+
+        $app->halt(500, $html);
+    });
+}
+
 // ---------------------------------------------------------------------------
 // Session (flightphp/session)
 // ---------------------------------------------------------------------------

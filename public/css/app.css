@@ -138,6 +138,10 @@ code { background: #EEF0F4; padding: 1px 6px; border-radius: 4px; font-size: 0.9
 .page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
 .page-sub { margin: 6px 0 0; color: var(--muted); }
 .back-link { margin: 0 0 16px; font-weight: 500; }
+.breadcrumb { margin: 0 0 16px; font-size: 0.9rem; }
+.breadcrumb ol { display: flex; flex-wrap: wrap; gap: 4px 8px; list-style: none; margin: 0; padding: 0; }
+.breadcrumb li + li::before { content: "›"; margin-right: 8px; color: var(--muted); }
+.breadcrumb li[aria-current="page"] { color: var(--muted); font-weight: 600; overflow-wrap: anywhere; }
 .stack > * + * { margin-top: 24px; }
 .cols { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
 .cols > * { min-width: 0; }
@@ -417,13 +421,6 @@ code { background: #EEF0F4; padding: 1px 6px; border-radius: 4px; font-size: 0.9
 .cols__main .table th:first-child, .cols__main .table td:first-child { padding-left: 24px; }
 .cols__main .table th:last-child, .cols__main .table td:last-child { padding-right: 24px; }
 .card__empty { margin: 0; padding: 0 24px 24px; }
-
-/* ---------- Historique des statuts d'une commande ---------- */
-.history { margin: 12px 0 0; padding: 0; list-style: none; }
-.history__item { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 12px 0; border-top: 1px solid var(--border-soft); }
-.history__item:first-child { border-top: 0; }
-.history__time { min-width: 9.5rem; color: var(--muted); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
-.history__body { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 .link-strong { font-weight: 600; }
 .nowrap { white-space: nowrap; }
 .order-main { flex: 1 1 600px; margin: 0; }
