@@ -47,8 +47,12 @@ class DashboardTotalsMatchListsTest extends TestCase
 
     protected function tearDown(): void
     {
+        // Fermer la connexion avant de supprimer le fichier : Windows verrouille un fichier SQLite ouvert.
+        unset($this->db);
+        gc_collect_cycles();
+
         if (is_file($this->dbPath)) {
-            unlink($this->dbPath);
+            @unlink($this->dbPath);
         }
     }
 
@@ -112,6 +116,8 @@ class DashboardTotalsMatchListsTest extends TestCase
     }
 
     /**
+     * @param array<string, mixed> $query
+     *
      * @return array{count: int, revenue: int}
      */
     private function listFigures(array $query): array

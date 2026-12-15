@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit;
 
 use App\Controller\CustomerController;
+use App\Utils\AuditLog;
 use App\Utils\Auth;
 use App\Utils\CsrfGuard;
 use App\Utils\Flash;
@@ -38,6 +39,12 @@ class CustomerControllerTest extends TestCase
     /** @var Response */
     private $response;
 
+    /** @var AuditLog&MockObject */
+    private $audit;
+
+    /** @var bool vrai pendant qu'une transaction est ouverte (voir setUp) */
+    private $inTransaction = false;
+
     protected function setUp(): void
     {
         // render / request / response / redirect / notFound sont des méthodes « magiques » d'Engine.
@@ -48,8 +55,18 @@ class CustomerControllerTest extends TestCase
 
         $this->db = $this->getMockBuilder(SimplePdo::class)
             ->disableOriginalConstructor()
-            ->onlyMethods(['insert', 'update', 'fetchAll', 'fetchField', 'delete'])
+            ->onlyMethods(['insert', 'update', 'fetchAll', 'fetchField', 'delete', 'transaction'])
             ->getMock();
+        // transaction() exécute la fonction reçue, et on note qu'elle tourne « dans une transaction ».
+        $this->db->method('transaction')->willReturnCallback(function (callable $callback) {
+            $this->inTransaction = true;
+            try {
+                return $callback($this->db);
+            } finally {
+                $this->inTransaction = false;
+            }
+        });
+        $this->audit = $this->createMock(AuditLog::class);
 
         $this->session = new ArraySession();
         $this->csrf = new CsrfGuard($this->session);
@@ -60,7 +77,7 @@ class CustomerControllerTest extends TestCase
 
     private function controller(): CustomerController
     {
-        return new CustomerController($this->app, $this->db, new Flash($this->session), $this->csrf, $this->auth);
+        return new CustomerController($this->app, $this->db, new Flash($this->session), $this->csrf, $this->auth, $this->audit);
     }
 
     /**
@@ -658,7 +675,17 @@ class CustomerControllerTest extends TestCase
                 'id = ? AND deleted_at IS NULL',
                 [4]
             )
-            ->willReturn(1);
+            ->willReturnCallback(function (): int {
+                $this->assertTrue($this->inTransaction, 'la suppression doit être dans la transaction');
+
+                return 1;
+            });
+        $this->audit->expects($this->once())
+            ->method('record')
+            ->with('delete_soft', null, 'customer', 4, 'Client « Association Fihavanana »')
+            ->willReturnCallback(function (): void {
+                $this->assertTrue($this->inTransaction, 'la ligne de journal doit être dans la transaction');
+            });
         $this->app->expects($this->never())->method('render');
         $this->app->expects($this->once())->method('redirect')->with('/customers');
 
@@ -724,7 +751,20 @@ class CustomerControllerTest extends TestCase
             ->willReturn('0');
         $this->post(['csrf_token' => $this->csrf->token()]);
 
-        $this->db->expects($this->once())->method('delete')->with('customers', 'id = ?', [4]);
+        $this->db->expects($this->once())
+            ->method('delete')
+            ->with('customers', 'id = ?', [4])
+            ->willReturnCallback(function (): int {
+                $this->assertTrue($this->inTransaction, 'la suppression doit être dans la transaction');
+
+                return 1;
+            });
+        $this->audit->expects($this->once())
+            ->method('record')
+            ->with('delete_hard', null, 'customer', 4, 'Client « Association Fihavanana »')
+            ->willReturnCallback(function (): void {
+                $this->assertTrue($this->inTransaction, 'la ligne de journal doit être dans la transaction');
+            });
         $this->db->expects($this->never())->method('update');
         $this->app->expects($this->once())->method('redirect')->with('/customers');
 
@@ -740,6 +780,7 @@ class CustomerControllerTest extends TestCase
     {
         $this->db->method('fetchAll')->willReturn([$this->existingCustomer()]);
         $this->db->method('fetchField')->willReturn('3');
+        $this->audit->expects($this->never())->method('record');
         $this->post(['csrf_token' => $this->csrf->token()]);
 
         $this->db->expects($this->never())->method('delete');
@@ -764,6 +805,7 @@ class CustomerControllerTest extends TestCase
         $this->db->method('fetchAll')->willReturn([$this->existingCustomer()]);
         $this->db->method('fetchField')->willReturn('0');
         $this->db->method('delete')->willThrowException(new PDOException('FOREIGN KEY constraint failed'));
+        $this->audit->expects($this->never())->method('record');
         $this->post(['csrf_token' => $this->csrf->token()]);
 
         $this->app->expects($this->never())->method('redirect');

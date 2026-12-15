@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controller;
 
+use App\Utils\AuditLog;
 use App\Utils\Auth;
 use App\Utils\CsrfGuard;
 use App\Utils\CustomerValidator;
@@ -53,16 +54,20 @@ class CustomerController
     /** @var Auth */
     private $auth;
 
+    /** @var AuditLog */
+    private $audit;
+
     /**
      * @param Engine $app
      */
-    public function __construct(Engine $app, SimplePdo $db, Flash $flash, CsrfGuard $csrf, Auth $auth)
+    public function __construct(Engine $app, SimplePdo $db, Flash $flash, CsrfGuard $csrf, Auth $auth, AuditLog $audit)
     {
         $this->app = $app;
         $this->db = $db;
         $this->flash = $flash;
         $this->csrf = $csrf;
         $this->auth = $auth;
+        $this->audit = $audit;
     }
 
     public function index(): void
@@ -283,12 +288,27 @@ class CustomerController
             return;
         }
 
-        $this->db->update(
-            'customers',
-            ['deleted_at' => gmdate('Y-m-d\TH:i:s\Z')],
-            'id = ? AND deleted_at IS NULL',
-            [(int) $customer['id']]
-        );
+        // La suppression et sa ligne de journal s'écrivent ensemble. Si quelqu'un a supprimé ce client entre-temps
+        // (aucune ligne changée), il n'y a rien à noter.
+        $user = $this->auth->user();
+        $actorId = $user !== null ? $user['id'] : null;
+        $this->db->transaction(function (SimplePdo $db) use ($customer, $actorId): void {
+            $deleted = $db->update(
+                'customers',
+                ['deleted_at' => gmdate('Y-m-d\TH:i:s\Z')],
+                'id = ? AND deleted_at IS NULL',
+                [(int) $customer['id']]
+            );
+            if ($deleted > 0) {
+                $this->audit->record(
+                    AuditLog::DELETE_SOFT,
+                    $actorId,
+                    AuditLog::TARGET_CUSTOMER,
+                    (int) $customer['id'],
+                    'Client « ' . (string) $customer['name'] . ' »'
+                );
+            }
+        });
 
         $this->flash->set('Le client « ' . (string) $customer['name'] . ' » a été supprimé.');
         $this->app->redirect('/customers');
@@ -326,7 +346,18 @@ class CustomerController
         }
 
         try {
-            $this->db->delete('customers', 'id = ?', [$customerId]);
+            $user = $this->auth->user();
+            $actorId = $user !== null ? $user['id'] : null;
+            $this->db->transaction(function (SimplePdo $db) use ($customer, $customerId, $actorId): void {
+                $db->delete('customers', 'id = ?', [$customerId]);
+                $this->audit->record(
+                    AuditLog::DELETE_HARD,
+                    $actorId,
+                    AuditLog::TARGET_CUSTOMER,
+                    $customerId,
+                    'Client « ' . (string) $customer['name'] . ' »'
+                );
+            });
         } catch (PDOException $e) {
             // Une commande a été créée entre-temps : la clé étrangère (RESTRICT) refuse l'effacement.
             $this->renderDelete($customer, $this->blockedMessage(1), 409);

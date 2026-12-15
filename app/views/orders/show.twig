@@ -91,5 +91,29 @@
         </div>
     </section>
 </div>
+<section class="card mt-24" aria-labelledby="history-title">
+    <h2 id="history-title">Historique des statuts</h2>
+    {% if history %}
+        <ol class="history">
+            {% for step in history %}
+                <li class="history__item">
+                    <time class="history__time" datetime="{{ step.at }}">{{ step.at|datetime_fr }}</time>
+                    <div class="history__body">
+                        {% include 'partials/status.twig' with {status: step.to} %}
+                        <span>
+                            {% if step.from is null %}
+                                Commande créée par {{ step.user_name }}
+                            {% else %}
+                                Passée de « {{ step.from|status_label }} » à « {{ step.to|status_label }} » par {{ step.user_name }}
+                            {% endif %}
+                        </span>
+                    </div>
+                </li>
+            {% endfor %}
+        </ol>
+    {% else %}
+        <p class="muted mb-0">Aucun changement enregistré pour cette commande.</p>
+    {% endif %}
+</section>
 <p class="legend-note">Les prix sont ceux du jour de la commande : un changement de prix plus tard ne modifie pas cette commande.</p>
 {% endblock %}
