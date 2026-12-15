@@ -15,7 +15,6 @@ use App\Controller\DashboardController;
 use App\Controller\HomeController;
 use App\Controller\JournalController;
 use App\Controller\OrderController;
-use App\Controller\PostController;
 use App\Controller\ProductController;
 use App\Controller\ProfileController;
 use App\Middleware\AdminMiddleware;
@@ -94,12 +93,5 @@ $router->group('', function (Router $router) use ($config) {
             $router->post('/orders/@id:[0-9]+/status', [OrderController::class, 'changeStatus']);
         }, [ManagerMiddleware::class]);
 
-        $router->get('/posts', [PostController::class, 'index']);
-        $router->get('/posts/@id:[0-9]+', [PostController::class, 'show']);
-
-        $router->group('/api', function (Router $router) {
-            $router->get('/posts', [PostController::class, 'apiIndex']);
-            $router->get('/posts/@id:[0-9]+', [PostController::class, 'apiShow']);
-        });
     }
 }, [SecurityHeadersMiddleware::class]);
