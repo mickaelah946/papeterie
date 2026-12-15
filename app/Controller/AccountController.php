@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controller;
 
+use App\Utils\AuditLog;
 use App\Utils\Auth;
 use App\Utils\CsrfGuard;
 use App\Utils\Flash;
@@ -32,13 +33,17 @@ class AccountController
     /** @var CsrfGuard */
     private $csrf;
 
-    public function __construct(Engine $app, SimplePdo $db, Auth $auth, Flash $flash, CsrfGuard $csrf)
+    /** @var AuditLog */
+    private $audit;
+
+    public function __construct(Engine $app, SimplePdo $db, Auth $auth, Flash $flash, CsrfGuard $csrf, AuditLog $audit)
     {
         $this->app = $app;
         $this->db = $db;
         $this->auth = $auth;
         $this->flash = $flash;
         $this->csrf = $csrf;
+        $this->audit = $audit;
     }
 
     public function index(): void
@@ -88,7 +93,21 @@ class AccountController
             return;
         }
 
-        $this->db->update('users', ['role' => $role], 'id = ?', [(int) $target['id']]);
+        // Le changement de rôle et sa ligne de journal s'écrivent ensemble : si l'un échoue, l'autre n'est pas écrit.
+        // Si le rôle est déjà celui demandé, rien n'est changé et rien n'est noté.
+        $oldRole = (string) $target['role'];
+        if ($role !== $oldRole) {
+            $this->db->transaction(function (SimplePdo $db) use ($target, $role, $oldRole, $me): void {
+                $db->update('users', ['role' => $role], 'id = ?', [(int) $target['id']]);
+                $this->audit->record(
+                    AuditLog::ROLE_CHANGED,
+                    $me['id'],
+                    AuditLog::TARGET_USER,
+                    (int) $target['id'],
+                    'Compte « ' . (string) $target['name'] . ' » : de « ' . $oldRole . ' » à « ' . $role . ' »'
+                );
+            });
+        }
 
         $this->flash->set(
             'Le rôle de « ' . (string) $target['name'] . ' » est maintenant « ' . $role . ' ». Il s\'applique à sa prochaine connexion.'

@@ -54,6 +54,14 @@ INSERT INTO order_status_history (id, order_id, from_status, to_status, user_id,
  (8, 5, 'en_cours', 'annulee',  2, '2026-12-06T11:00:00Z'),
  (9, 6, NULL,       'en_cours', 3, '2026-12-07T09:15:00Z');
 
+-- Journal des actions sensibles : un changement de rôle, deux connexions échouées, et les suppressions logiques ci-dessus.
+INSERT INTO audit_log (id, user_id, action, target_type, target_id, detail, created_at) VALUES
+ (1, 1,    'role_changed', 'user',     2,    'Compte « Gestionnaire Test » : de « utilisateur » à « gestionnaire »', '2026-12-01T08:06:00Z'),
+ (2, NULL, 'login_failed', 'user',     3,    'E-mail saisi : employe@papeterie.test',                              '2026-12-03T07:50:00Z'),
+ (3, NULL, 'login_failed', NULL,       NULL, 'E-mail saisi : inconnu@exemple.test',                                '2026-12-03T07:52:00Z'),
+ (4, 2,    'delete_soft',  'product',  8,    'Produit « Classeur à levier »',                                      '2026-12-05T10:00:00Z'),
+ (5, 2,    'delete_soft',  'customer', 5,    'Client « Ancien client »',                                           '2026-12-06T09:00:00Z');
+
 INSERT INTO order_lines (id, order_id, product_id, quantity, unit_price) VALUES
  (1,  1, 1, 20, 1500),
  (2,  1, 3, 20,  500),

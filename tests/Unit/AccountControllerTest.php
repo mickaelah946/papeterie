@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit;
 
 use App\Controller\AccountController;
+use App\Utils\AuditLog;
 use App\Utils\Auth;
 use App\Utils\CsrfGuard;
 use App\Utils\Flash;
@@ -37,6 +38,12 @@ class AccountControllerTest extends TestCase
     /** @var Response */
     private $response;
 
+    /** @var AuditLog&MockObject */
+    private $audit;
+
+    /** @var bool vrai pendant qu'une transaction est ouverte (voir setUp) */
+    private $inTransaction = false;
+
     protected function setUp(): void
     {
         $this->app = $this->getMockBuilder(Engine::class)
@@ -45,8 +52,18 @@ class AccountControllerTest extends TestCase
             ->getMock();
         $this->db = $this->getMockBuilder(SimplePdo::class)
             ->disableOriginalConstructor()
-            ->onlyMethods(['fetchAll', 'update'])
+            ->onlyMethods(['fetchAll', 'update', 'transaction'])
             ->getMock();
+        // transaction() exécute la fonction reçue, et on note qu'elle tourne « dans une transaction ».
+        $this->db->method('transaction')->willReturnCallback(function (callable $callback) {
+            $this->inTransaction = true;
+            try {
+                return $callback($this->db);
+            } finally {
+                $this->inTransaction = false;
+            }
+        });
+        $this->audit = $this->createMock(AuditLog::class);
 
         $this->session = new ArraySession();
         $this->auth = new Auth($this->session);
@@ -60,7 +77,7 @@ class AccountControllerTest extends TestCase
 
     private function controller(): AccountController
     {
-        return new AccountController($this->app, $this->db, $this->auth, new Flash($this->session), $this->csrf);
+        return new AccountController($this->app, $this->db, $this->auth, new Flash($this->session), $this->csrf, $this->audit);
     }
 
     /**
@@ -94,7 +111,21 @@ class AccountControllerTest extends TestCase
         $this->db->method('fetchAll')->willReturn([['id' => 3, 'name' => 'Employe Test', 'role' => 'utilisateur']]);
         $this->post(['csrf_token' => $this->csrf->token(), 'role' => 'gestionnaire']);
 
-        $this->db->expects($this->once())->method('update')->with('users', ['role' => 'gestionnaire'], 'id = ?', [3]);
+        // Le changement de rôle et sa ligne de journal s'écrivent tous les deux dans la transaction.
+        $this->db->expects($this->once())
+            ->method('update')
+            ->with('users', ['role' => 'gestionnaire'], 'id = ?', [3])
+            ->willReturnCallback(function (): int {
+                $this->assertTrue($this->inTransaction, 'le changement de rôle doit être dans la transaction');
+
+                return 1;
+            });
+        $this->audit->expects($this->once())
+            ->method('record')
+            ->with('role_changed', 1, 'user', 3, 'Compte « Employe Test » : de « utilisateur » à « gestionnaire »')
+            ->willReturnCallback(function (): void {
+                $this->assertTrue($this->inTransaction, 'la ligne de journal doit être dans la transaction');
+            });
         $this->app->expects($this->once())->method('redirect')->with('/accounts');
 
         $this->controller()->updateRole('3');
@@ -103,12 +134,25 @@ class AccountControllerTest extends TestCase
         $this->assertStringContainsString('gestionnaire', (string) $this->session->get('flash_success'));
     }
 
+    public function testAskingForTheRoleThatTheAccountAlreadyHasChangesAndWritesNothing(): void
+    {
+        $this->db->method('fetchAll')->willReturn([['id' => 3, 'name' => 'Employe Test', 'role' => 'gestionnaire']]);
+        $this->post(['csrf_token' => $this->csrf->token(), 'role' => 'gestionnaire']);
+
+        $this->db->expects($this->never())->method('update');
+        $this->audit->expects($this->never())->method('record');
+        $this->app->expects($this->once())->method('redirect')->with('/accounts');
+
+        $this->controller()->updateRole('3');
+    }
+
     public function testNobodyCanChangeHisOwnRole(): void
     {
         $this->db->method('fetchAll')->willReturn([['id' => 1, 'name' => 'Admin Papeterie', 'role' => 'administrateur']]);
         $this->post(['csrf_token' => $this->csrf->token(), 'role' => 'utilisateur']);
 
         $this->db->expects($this->never())->method('update');
+        $this->audit->expects($this->never())->method('record');
         $this->app->expects($this->never())->method('redirect');
         $this->app->expects($this->once())
             ->method('render')
@@ -148,6 +192,7 @@ class AccountControllerTest extends TestCase
         $this->post(['csrf_token' => $this->csrf->token(), 'role' => $role]);
 
         $this->db->expects($this->never())->method('update');
+        $this->audit->expects($this->never())->method('record');
         $this->app->expects($this->never())->method('redirect');
 
         $this->controller()->updateRole('3');
@@ -179,6 +224,7 @@ class AccountControllerTest extends TestCase
         $this->post($data);
 
         $this->db->expects($this->never())->method('update');
+        $this->audit->expects($this->never())->method('record');
         $this->app->expects($this->never())->method('redirect');
 
         $this->controller()->updateRole('3');

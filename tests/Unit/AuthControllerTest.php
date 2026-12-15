@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit;
 
 use App\Controller\AuthController;
+use App\Utils\AuditLog;
 use App\Utils\Auth;
 use App\Utils\CsrfGuard;
 use App\Utils\Flash;
@@ -41,6 +42,9 @@ class AuthControllerTest extends TestCase
     /** @var Response */
     private $response;
 
+    /** @var AuditLog&MockObject */
+    private $audit;
+
     protected function setUp(): void
     {
         $this->app = $this->getMockBuilder(Engine::class)
@@ -59,11 +63,12 @@ class AuthControllerTest extends TestCase
         $this->csrf = new CsrfGuard($this->session);
         $this->response = new Response();
         $this->app->method('response')->willReturn($this->response);
+        $this->audit = $this->createMock(AuditLog::class);
     }
 
     private function controller(): AuthController
     {
-        return new AuthController($this->app, $this->db, $this->auth, $this->flash, $this->csrf);
+        return new AuthController($this->app, $this->db, $this->auth, $this->flash, $this->csrf, $this->audit);
     }
 
     /**
@@ -311,6 +316,7 @@ class AuthControllerTest extends TestCase
             ->with($this->stringContains('lower(email)'), ['admin@papeterie.test'])
             ->willReturn([$this->userRow('Admin2026!', $role)]);
 
+        $this->audit->expects($this->never())->method('record');
         $this->app->expects($this->never())->method('render');
         $this->app->expects($this->once())->method('redirect')->with('/customers');
 
@@ -377,8 +383,54 @@ class AuthControllerTest extends TestCase
         $this->assertFalse($this->auth->check());
     }
 
+    public function testLoginWithAnUnknownEmailIsWrittenInTheJournalWithoutAnyAccount(): void
+    {
+        $this->post(['csrf_token' => $this->csrf->token(), 'email' => 'Inconnu@Exemple.com', 'password' => 'Admin2026!']);
+        $this->db->method('fetchAll')->willReturn([]);
+
+        $this->audit->expects($this->once())
+            ->method('record')
+            ->with('login_failed', null, null, null, 'E-mail saisi : inconnu@exemple.com');
+
+        $this->controller()->login();
+    }
+
+    public function testLoginWithAWrongPasswordIsWrittenInTheJournalWithTheAccountAimedAtButNotThePassword(): void
+    {
+        $this->post(['csrf_token' => $this->csrf->token(), 'email' => 'admin@papeterie.test', 'password' => 'Mauvais2026!']);
+        $this->db->method('fetchAll')->willReturn([$this->userRow()]);
+
+        $this->audit->expects($this->once())
+            ->method('record')
+            ->with(
+                'login_failed',
+                null,
+                'user',
+                1,
+                $this->callback(static function (string $detail): bool {
+                    return $detail === 'E-mail saisi : admin@papeterie.test' && strpos($detail, 'Mauvais2026!') === false;
+                })
+            );
+
+        $this->controller()->login();
+    }
+
+    public function testTheJournalDoesNotKeepWhatIsTypedInTheEmailFieldWhenItIsNotAnEmail(): void
+    {
+        // Une personne a tapé son mot de passe dans le champ de l'adresse e-mail.
+        $this->post(['csrf_token' => $this->csrf->token(), 'email' => 'MonSecret2026!', 'password' => 'MonSecret2026!']);
+        $this->db->method('fetchAll')->willReturn([]);
+
+        $this->audit->expects($this->once())
+            ->method('record')
+            ->with('login_failed', null, null, null, 'E-mail saisi : adresse non valide');
+
+        $this->controller()->login();
+    }
+
     public function testLoginWithEmptyFieldsAsksToFillThem(): void
     {
+        $this->audit->expects($this->never())->method('record');
         $this->post(['csrf_token' => $this->csrf->token(), 'email' => '', 'password' => '']);
 
         $this->db->expects($this->never())->method('fetchAll');
@@ -411,6 +463,8 @@ class AuthControllerTest extends TestCase
     {
         $this->post(['csrf_token' => $this->csrf->token(), 'email' => 'admin@papeterie.test', 'password' => 'Admin2026!']);
         $this->db->method('fetchAll')->willReturn([$this->userRow('Admin2026!', 'superadmin')]);
+
+        $this->audit->expects($this->once())->method('record')->with('login_failed', null, 'user', 1, 'E-mail saisi : admin@papeterie.test');
 
         $this->app->expects($this->never())->method('redirect');
 
@@ -448,6 +502,7 @@ class AuthControllerTest extends TestCase
         $this->post(['email' => 'admin@papeterie.test', 'password' => 'Admin2026!'] + $csrf);
 
         $this->db->expects($this->never())->method('fetchAll');
+        $this->audit->expects($this->never())->method('record');
         $this->app->expects($this->never())->method('redirect');
 
         $this->controller()->login();
