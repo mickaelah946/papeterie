@@ -92,9 +92,11 @@ $twig->addGlobal('base_url', $config->baseUrl());
 $requestPath = parse_url($app->request()->url, PHP_URL_PATH);
 $twig->addGlobal('current_path', is_string($requestPath) && $requestPath !== '' ? $requestPath : '/');
 
-// Filtres d'affichage : {{ total|ar }} (131 000), {{ date|date_fr }} (07/12/2026), {{ status|status_label }}.
+// Filtres d'affichage : {{ total|ar }} (131 000), {{ date|date_fr }} (07/12/2026), {{ date|datetime_fr }} (07/12/2026 12:15),
+// {{ status|status_label }}.
 $twig->addFilter(new TwigFilter('ar', [Format::class, 'money']));
 $twig->addFilter(new TwigFilter('date_fr', [Format::class, 'dateFr']));
+$twig->addFilter(new TwigFilter('datetime_fr', [Format::class, 'dateTimeFr']));
 $twig->addFilter(new TwigFilter('status_label', [Format::class, 'statusLabel']));
 
 // Map Flight render → Twig (single documented view path)

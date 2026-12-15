@@ -4,6 +4,7 @@
 PRAGMA foreign_keys = ON;
 
 -- On supprime d'abord les tables qui dépendent des autres.
+DROP TABLE IF EXISTS order_status_history;
 DROP TABLE IF EXISTS order_lines;
 DROP TABLE IF EXISTS orders;
 DROP TABLE IF EXISTS products;
@@ -71,6 +72,20 @@ CREATE TABLE order_lines (
     quantity   INTEGER NOT NULL CHECK (quantity > 0),
     unit_price INTEGER NOT NULL CHECK (unit_price >= 0)
 );
+
+-- Historique des statuts d'une commande : une ligne à la création (from_status vide), puis une ligne à chaque changement.
+-- user_id = la personne qui a fait le changement, changed_at = quand (heure UTC, comme created_at).
+-- Rien n'est jamais modifié dans cette table ; ses lignes ne disparaissent qu'avec la commande (CASCADE).
+CREATE TABLE order_status_history (
+    id          INTEGER PRIMARY KEY,
+    order_id    INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    from_status TEXT CHECK (from_status IS NULL OR from_status IN ('en_cours', 'livree', 'annulee')),
+    to_status   TEXT NOT NULL CHECK (to_status IN ('en_cours', 'livree', 'annulee')),
+    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    changed_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+CREATE INDEX idx_history_order ON order_status_history(order_id);
+CREATE INDEX idx_history_user  ON order_status_history(user_id);
 
 -- Index sur les clés étrangères, pour accélérer les jointures.
 CREATE INDEX idx_products_category ON products(category_id);

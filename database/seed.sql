@@ -42,6 +42,18 @@ INSERT INTO orders (id, customer_id, user_id, status, created_at) VALUES
  (5, 4, 3, 'annulee',  '2026-12-06T10:00:00Z'),
  (6, 2, 3, 'en_cours', '2026-12-07T09:15:00Z');
 
+-- Historique des statuts : la création de chaque commande, puis le changement des commandes livrées ou annulée.
+INSERT INTO order_status_history (id, order_id, from_status, to_status, user_id, changed_at) VALUES
+ (1, 1, NULL,       'en_cours', 3, '2026-12-02T09:00:00Z'),
+ (2, 1, 'en_cours', 'livree',   2, '2026-12-02T15:00:00Z'),
+ (3, 2, NULL,       'en_cours', 3, '2026-12-03T14:00:00Z'),
+ (4, 2, 'en_cours', 'livree',   2, '2026-12-04T09:30:00Z'),
+ (5, 3, NULL,       'en_cours', 3, '2026-12-05T08:30:00Z'),
+ (6, 4, NULL,       'en_cours', 2, '2026-12-05T16:00:00Z'),
+ (7, 5, NULL,       'en_cours', 3, '2026-12-06T10:00:00Z'),
+ (8, 5, 'en_cours', 'annulee',  2, '2026-12-06T11:00:00Z'),
+ (9, 6, NULL,       'en_cours', 3, '2026-12-07T09:15:00Z');
+
 INSERT INTO order_lines (id, order_id, product_id, quantity, unit_price) VALUES
  (1,  1, 1, 20, 1500),
  (2,  1, 3, 20,  500),

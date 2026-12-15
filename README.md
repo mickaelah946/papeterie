@@ -156,6 +156,10 @@ Un visiteur qui ouvre une page protégée est renvoyé vers la connexion ; une p
 | Livrée | aucun |
 | Annulée | aucun |
 
+**Historique des statuts.** Chaque commande garde la trace de ses statuts dans la table `order_status_history` : une ligne à la création (« Commande créée par … »), puis une ligne à chaque changement (ancien statut, nouveau statut, personne, date et heure). Le changement de statut et sa ligne d'historique s'écrivent dans la même transaction : si l'un échoue, l'autre n'est pas écrit non plus. La fiche de la commande affiche l'historique, du plus ancien au plus récent. La base garde l'heure UTC ; la page l'affiche dans le fuseau de l'application (`APP_TIMEZONE` dans `.env`, UTC par défaut). Une ligne d'historique n'est jamais modifiée : elle disparaît seulement avec sa commande.
+
+**Base créée avant l'historique.** Si votre base n'a pas la table `order_status_history`, lancez `php database/migrer-historique.php` : le script ajoute la table et une ligne « créée » pour chaque commande déjà présente, sans perdre de données, après une copie de sécurité dans `app/log/`. Pour une commande déjà livrée ou annulée, la date du changement n'a jamais été notée : elle n'est pas inventée, l'historique de cette commande commence à sa création. Si la table existe déjà, le script ne change rien. Si des commandes ont encore les anciens statuts, lancez d'abord `php database/migrer-statuts.php`.
+
 **Base créée avec les anciens statuts.** Si votre base a des commandes « Brouillon » ou « Validée » (version à quatre statuts), lancez `php database/migrer-statuts.php` : la base passe à trois statuts sans perdre de données (ces commandes deviennent « En cours »), après une copie de sécurité dans `app/log/`. Si la base a déjà trois statuts, le script ne change rien. `php database/init.php` repart de zéro, mais efface les données.
 
 ## Tri, recherche et paramètres de l'adresse
@@ -197,7 +201,7 @@ Le tri, la recherche et le filtre se choisissent dans l'adresse (`?clé=valeur`)
 | `app/Utils/` | Classes d'aide : session et connexion (`Auth`), validation des formulaires, graphiques (`ChartBuilder`), mise en forme (`Format`), tri des listes (`Sorting`) |
 | `app/views/` | Les pages HTML (Twig) |
 | `public/css/app.css`, `public/js/app.js`, `public/fonts/` | Feuille de style, comportements du navigateur (lignes de commande, bouton « Envoi en cours », recherche avec délai), polices hébergées ici |
-| `database/` | `schema.sql`, `seed.sql`, `init.php` : création de la base |
+| `database/` | `schema.sql`, `seed.sql`, `init.php` : création de la base ; `migrer-statuts.php`, `migrer-historique.php` : mise à jour d'une base existante sans perdre de données |
 | `docs/` | Modèle de données, règles de validation des formulaires, maquettes des écrans (`docs/maquettes/`), répartition du binôme, suivi d'avancement |
 | `tests/` | Tests PHPUnit |
 

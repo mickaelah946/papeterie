@@ -64,6 +64,42 @@ class FormatTest extends TestCase
         $this->assertSame($expected, Format::dateFr($value));
     }
 
+    /**
+     * @return array<string, array{mixed, string, string}>
+     */
+    public function dateTimeProvider(): array
+    {
+        return [
+            'heure UTC' => ['2026-12-07T09:15:00Z', 'UTC', '07/12/2026 09:15'],
+            'Madagascar, trois heures plus tard' => ['2026-12-07T09:15:00Z', 'Indian/Antananarivo', '07/12/2026 12:15'],
+            'passe au jour suivant' => ['2026-12-07T22:30:00Z', 'Indian/Antananarivo', '08/12/2026 01:30'],
+            'date sans heure' => ['2026-12-07', 'UTC', ''],
+            'sans le Z final' => ['2026-12-07T09:15:00', 'UTC', ''],
+            'jour qui n\'existe pas' => ['2026-02-31T10:00:00Z', 'UTC', ''],
+            'heure qui n\'existe pas' => ['2026-12-07T25:00:00Z', 'UTC', ''],
+            'texte' => ['abc', 'UTC', ''],
+            'vide' => ['', 'UTC', ''],
+            'null' => [null, 'UTC', ''],
+            'nombre' => [123, 'UTC', ''],
+        ];
+    }
+
+    /**
+     * @dataProvider dateTimeProvider
+     *
+     * @param mixed $value
+     */
+    public function testDateTimeFrConvertsUtcToTheTimezoneOfTheApplication($value, string $timezone, string $expected): void
+    {
+        $previous = date_default_timezone_get();
+        date_default_timezone_set($timezone);
+        try {
+            $this->assertSame($expected, Format::dateTimeFr($value));
+        } finally {
+            date_default_timezone_set($previous);
+        }
+    }
+
     public function testStatusLabels(): void
     {
         $this->assertSame('En cours', Format::statusLabel('en_cours'));
