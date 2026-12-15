@@ -417,7 +417,7 @@ class OrderControllerTest extends TestCase
             ['product_name' => 'Ramette papier A4', 'quantity' => 2, 'unit_price' => 18000, 'line_total' => 36000],
             ['product_name' => 'Agrafeuse', 'quantity' => 1, 'unit_price' => 8000, 'line_total' => 8000],
         ];
-        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->orderRow()], $lines);
+        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->orderRow()], $lines, []); // commande, lignes, historique
 
         $this->app->expects($this->once())
             ->method('render')
@@ -427,6 +427,7 @@ class OrderControllerTest extends TestCase
                     'customer_name' => 'Cabinet Rakoto', 'customer_deleted' => false, 'user_name' => 'Employe Test', 'total' => 44000,
                 ],
                 'lines' => $lines,
+                'history' => [],
                 'transitions' => [],
                 'error' => null,
                 'csrf_token' => null,
@@ -435,10 +436,48 @@ class OrderControllerTest extends TestCase
         $this->controller()->show('2');
     }
 
+    public function testShowGivesTheStatusHistoryOldestFirstWithTheNameOfWhoChangedIt(): void
+    {
+        $this->auth->login(3, 'Employe Test', 'utilisateur');
+        $steps = [
+            ['from_status' => null, 'to_status' => 'en_cours', 'changed_at' => '2026-12-03T14:00:00Z', 'user_name' => 'Employe Test'],
+            ['from_status' => 'en_cours', 'to_status' => 'livree', 'changed_at' => '2026-12-04T09:30:00Z', 'user_name' => 'Gestionnaire Test'],
+        ];
+        $queries = [];
+        $this->db->method('fetchAll')->willReturnCallback(function (string $sql, array $params = []) use (&$queries, $steps): array {
+            $queries[] = [$sql, $params];
+            if (strpos($sql, 'FROM order_status_history') !== false) {
+                return $steps;
+            }
+
+            return strpos($sql, 'FROM orders o') !== false ? [$this->orderRow()] : [];
+        });
+
+        $this->app->expects($this->once())
+            ->method('render')
+            ->with('orders/show', $this->callback(static function (array $data): bool {
+                return $data['history'] === [
+                    ['from' => null, 'to' => 'en_cours', 'at' => '2026-12-03T14:00:00Z', 'user_name' => 'Employe Test'],
+                    ['from' => 'en_cours', 'to' => 'livree', 'at' => '2026-12-04T09:30:00Z', 'user_name' => 'Gestionnaire Test'],
+                ];
+            }));
+
+        $this->controller()->show('2');
+
+        // La requête de l'historique est celle de la commande affichée, du plus ancien au plus récent, avec la valeur en paramètre.
+        $historyQueries = array_values(array_filter($queries, static function (array $query): bool {
+            return strpos($query[0], 'FROM order_status_history') !== false;
+        }));
+        $this->assertCount(1, $historyQueries);
+        $this->assertStringContainsString('WHERE h.order_id = ?', $historyQueries[0][0]);
+        $this->assertStringContainsString('ORDER BY h.changed_at, h.id', $historyQueries[0][0]);
+        $this->assertSame([2], $historyQueries[0][1]);
+    }
+
     public function testShowOffersTheEditionOnlyWhileTheOrderIsInProgress(): void
     {
         $this->auth->login(3, 'Employe Test', 'utilisateur');
-        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->orderRow(3, 'en_cours')], []);
+        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->orderRow(3, 'en_cours')], [], []);
 
         $this->app->expects($this->once())
             ->method('render')
@@ -463,7 +502,7 @@ class OrderControllerTest extends TestCase
     public function testAManagerCanOpenAnyOrder(): void
     {
         $this->auth->login(2, 'Gestionnaire Test', 'gestionnaire');
-        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->orderRow(3)], []);
+        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->orderRow(3)], [], []);
 
         $this->app->expects($this->once())->method('render')->with('orders/show', $this->anything());
         $this->app->expects($this->never())->method('notFound');
@@ -577,6 +616,9 @@ class OrderControllerTest extends TestCase
             ],
             $inserts[1]
         );
+        // Première ligne de l'historique : « créée » (pas d'ancien statut), par la personne connectée.
+        $this->assertSame(['order_status_history', ['order_id' => 7, 'from_status' => null, 'to_status' => 'en_cours', 'user_id' => 3]], $inserts[2]);
+        $this->assertCount(3, $inserts);
         $this->assertStringContainsString('7', (string) $this->session->get('flash_success'));
     }
 
@@ -995,7 +1037,7 @@ class OrderControllerTest extends TestCase
     public function testShowOffersTheNextStatusesToAManager(): void
     {
         $this->auth->login(2, 'Gestionnaire Test', 'gestionnaire');
-        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->orderRow(3, 'en_cours')], []);
+        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->orderRow(3, 'en_cours')], [], []);
         $token = $this->csrf->token();
 
         $this->app->expects($this->once())
@@ -1015,7 +1057,7 @@ class OrderControllerTest extends TestCase
     public function testShowOffersNoStatusButtonToAUser(): void
     {
         $this->auth->login(3, 'Employe Test', 'utilisateur');
-        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->orderRow(3, 'en_cours')], []);
+        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->orderRow(3, 'en_cours')], [], []);
 
         $this->app->expects($this->once())
             ->method('render')
@@ -1029,7 +1071,7 @@ class OrderControllerTest extends TestCase
     public function testShowOffersNoStatusButtonOnceTheOrderIsDelivered(): void
     {
         $this->auth->login(2, 'Gestionnaire Test', 'gestionnaire');
-        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->orderRow(3, 'livree')], []);
+        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->orderRow(3, 'livree')], [], []);
 
         $this->app->expects($this->once())
             ->method('render')
@@ -1060,10 +1102,17 @@ class OrderControllerTest extends TestCase
         $this->db->method('fetchAll')->willReturn([$this->orderRow(3, $from)]);
         $this->request([], ['csrf_token' => $this->csrf->token(), 'status' => $to]);
 
+        // Le changement et sa ligne d'historique sont écrits dans la même transaction.
+        $this->db->expects($this->once())->method('transaction')->willReturnCallback(function (callable $callback) {
+            return $callback($this->db);
+        });
         $this->db->expects($this->once())
             ->method('update')
             ->with('orders', ['status' => $to], 'id = ? AND status = ?', [2, $from])
             ->willReturn(1);
+        $this->db->expects($this->once())
+            ->method('insert')
+            ->with('order_status_history', ['order_id' => 2, 'from_status' => $from, 'to_status' => $to, 'user_id' => 2]);
         $this->app->expects($this->never())->method('render');
         $this->app->expects($this->once())->method('redirect')->with('/orders/2');
 
@@ -1078,10 +1127,16 @@ class OrderControllerTest extends TestCase
         $this->db->method('fetchAll')->willReturn([$this->orderRow(3, 'en_cours')]);
         $this->request([], ['csrf_token' => $this->csrf->token(), 'status' => 'annulee']);
 
+        $this->db->method('transaction')->willReturnCallback(function (callable $callback) {
+            return $callback($this->db);
+        });
         $this->db->expects($this->once())
             ->method('update')
             ->with('orders', ['status' => 'annulee'], 'id = ? AND status = ?', [2, 'en_cours'])
             ->willReturn(1);
+        $this->db->expects($this->once())
+            ->method('insert')
+            ->with('order_status_history', ['order_id' => 2, 'from_status' => 'en_cours', 'to_status' => 'annulee', 'user_id' => 1]);
         $this->app->expects($this->once())->method('redirect')->with('/orders/2');
 
         $this->controller()->changeStatus('2');
@@ -1107,11 +1162,13 @@ class OrderControllerTest extends TestCase
     public function testAForbiddenChangeIsRefusedAndNothingIsWritten(string $from, string $to, string $fromWord, string $toWord): void
     {
         $this->auth->login(2, 'Gestionnaire Test', 'gestionnaire');
-        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->orderRow(3, $from)], []);
+        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->orderRow(3, $from)], [], []);
         $this->request([], ['csrf_token' => $this->csrf->token(), 'status' => $to]);
         $expected = 'Une commande « ' . $fromWord . ' » ne peut pas passer à « ' . $toWord . ' ».';
 
+        $this->db->expects($this->never())->method('transaction');
         $this->db->expects($this->never())->method('update');
+        $this->db->expects($this->never())->method('insert');
         $this->app->expects($this->never())->method('redirect');
         $this->app->expects($this->once())
             ->method('render')
@@ -1148,7 +1205,7 @@ class OrderControllerTest extends TestCase
     public function testAnUnknownStatusIsRefused(array $fields): void
     {
         $this->auth->login(2, 'Gestionnaire Test', 'gestionnaire');
-        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->orderRow(3, 'en_cours')], []);
+        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->orderRow(3, 'en_cours')], [], []);
         $this->request([], array_merge(['csrf_token' => $this->csrf->token()], $fields));
 
         $this->db->expects($this->never())->method('update');
@@ -1167,7 +1224,7 @@ class OrderControllerTest extends TestCase
     public function testChangeStatusIsRefusedWhenTheFormHasExpired(): void
     {
         $this->auth->login(2, 'Gestionnaire Test', 'gestionnaire');
-        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->orderRow(3, 'en_cours')], []);
+        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->orderRow(3, 'en_cours')], [], []);
         $this->request([], ['csrf_token' => 'faux-jeton', 'status' => 'livree']);
 
         $this->db->expects($this->never())->method('update');
@@ -1187,13 +1244,18 @@ class OrderControllerTest extends TestCase
     {
         $this->auth->login(2, 'Gestionnaire Test', 'gestionnaire');
         // lecture, relecture après l'échec (quelqu'un a annulé la commande entre-temps), puis lignes de la commande
-        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->orderRow(3, 'en_cours')], [$this->orderRow(3, 'annulee')], []);
+        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->orderRow(3, 'en_cours')], [$this->orderRow(3, 'annulee')], [], []);
         $this->request([], ['csrf_token' => $this->csrf->token(), 'status' => 'livree']);
 
+        $this->db->method('transaction')->willReturnCallback(function (callable $callback) {
+            return $callback($this->db);
+        });
         $this->db->expects($this->once())
             ->method('update')
             ->with('orders', ['status' => 'livree'], 'id = ? AND status = ?', [2, 'en_cours'])
             ->willReturn(0);
+        // Rien n'a changé : aucune ligne d'historique ne doit être écrite.
+        $this->db->expects($this->never())->method('insert');
         $this->app->expects($this->never())->method('redirect');
         $this->app->expects($this->once())
             ->method('render')
@@ -1212,7 +1274,7 @@ class OrderControllerTest extends TestCase
     public function testAUserCannotChangeTheStatusEvenOfHisOwnOrder(): void
     {
         $this->auth->login(3, 'Employe Test', 'utilisateur');
-        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->orderRow(3, 'en_cours')], []);
+        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->orderRow(3, 'en_cours')], [], []);
         $this->request([], ['csrf_token' => $this->csrf->token(), 'status' => 'livree']);
 
         $this->db->expects($this->never())->method('update');

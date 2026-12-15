@@ -232,8 +232,17 @@ class OrderController
         }
 
         $orderId = (int) $order['id'];
+        // Le changement et sa ligne d'historique s'écrivent ensemble : tout est enregistré, ou rien.
         // L'ancien statut fait partie de la condition : si quelqu'un a changé la commande entre-temps, rien n'est écrit.
-        if ($this->db->update('orders', ['status' => $to], 'id = ? AND status = ?', [$orderId, $from]) === 0) {
+        $changed = $this->db->transaction(function (SimplePdo $db) use ($orderId, $from, $to, $user): bool {
+            if ($db->update('orders', ['status' => $to], 'id = ? AND status = ?', [$orderId, $from]) === 0) {
+                return false;
+            }
+            $this->recordStatus($db, $orderId, $from, $to, $user['id']);
+
+            return true;
+        });
+        if (!$changed) {
             $this->renderShow(
                 $this->loadOrder($orderId, $user) ?? $order,
                 $user,
@@ -311,6 +320,8 @@ class OrderController
                 ];
             }
             $db->insert('order_lines', $rows);
+            // Première ligne de l'historique : la commande est créée « en cours » (il n'y a pas d'ancien statut).
+            $this->recordStatus($db, $newId, null, OrderStatus::IN_PROGRESS, $user['id']);
 
             return $newId;
         });
@@ -605,6 +616,24 @@ class OrderController
             $total += (int) $line['line_total'];
         }
 
+        // Historique des statuts, du plus ancien au plus récent (le tri sur l'identifiant départage deux changements de la même seconde).
+        $history = [];
+        foreach ($this->db->fetchAll(
+            'SELECT h.from_status, h.to_status, h.changed_at, u.name AS user_name
+             FROM order_status_history h
+             JOIN users u ON u.id = h.user_id
+             WHERE h.order_id = ?
+             ORDER BY h.changed_at, h.id',
+            [(int) $order['id']]
+        ) as $step) {
+            $history[] = [
+                'from' => $step['from_status'] === null ? null : (string) $step['from_status'],
+                'to' => (string) $step['to_status'],
+                'at' => (string) $step['changed_at'],
+                'user_name' => (string) $step['user_name'],
+            ];
+        }
+
         $transitions = [];
         if ($user['role'] !== Auth::ROLE_USER) {
             foreach (OrderStatus::next((string) $order['status']) as $to) {
@@ -625,9 +654,25 @@ class OrderController
                 'total' => $total,
             ],
             'lines' => $lines,
+            'history' => $history,
             'transitions' => $transitions,
             'error' => $error,
             'csrf_token' => $transitions === [] ? null : $this->csrf->token(),
+        ]);
+    }
+
+    /**
+     * Ajoute une ligne à l'historique des statuts : qui (user_id) a fait passer la commande de $from à $to.
+     * $from est null à la création de la commande. La date vient de la base (changed_at, heure UTC).
+     * À appeler dans la même transaction que le changement lui-même.
+     */
+    private function recordStatus(SimplePdo $db, int $orderId, ?string $from, string $to, int $userId): void
+    {
+        $db->insert('order_status_history', [
+            'order_id' => $orderId,
+            'from_status' => $from,
+            'to_status' => $to,
+            'user_id' => $userId,
         ]);
     }
 

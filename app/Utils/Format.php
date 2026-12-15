@@ -38,6 +38,27 @@ final class Format
     }
 
     /**
+     * Date et heure ISO 8601 en UTC (« 2026-12-07T09:15:00Z ») en « 07/12/2026 12:15 », à l'heure de l'application
+     * (réglage APP_TIMEZONE, UTC par défaut). Vide si le format n'est pas reconnu.
+     *
+     * @param mixed $value
+     */
+    public static function dateTimeFr($value): string
+    {
+        if (!is_string($value)) {
+            return '';
+        }
+        $utc = new \DateTimeZone('UTC');
+        $date = \DateTimeImmutable::createFromFormat('!Y-m-d\TH:i:s\Z', $value, $utc);
+        $errors = \DateTimeImmutable::getLastErrors();
+        if ($date === false || ($errors !== false && ($errors['warning_count'] > 0 || $errors['error_count'] > 0))) {
+            return '';
+        }
+
+        return $date->setTimezone(new \DateTimeZone(date_default_timezone_get()))->format('d/m/Y H:i');
+    }
+
+    /**
      * Statut de commande de la base (« livree ») en texte lisible (« Livrée »). La liste des statuts est dans OrderStatus.
      *
      * @param mixed $value
