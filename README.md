@@ -141,7 +141,7 @@ Le menu en haut de chaque page s'adapte au profil et indique le profil courant. 
 | Commandes : créer | `/orders/new` | | ✔ | ✔ | ✔ |
 | Commandes : modifier les lignes (seulement si elle est « En cours ») | `/orders/N/edit` | | les siennes | toutes | toutes |
 | Commandes : changer le statut (marquer livrée, annuler) | boutons de `/orders/N` | | | ✔ | ✔ |
-| Tableau de bord (chiffre d'affaires, ventes) | `/dashboard` | | | ✔ | ✔ |
+| Tableau de bord (commandes du jour et en attente, chiffre d'affaires, ventes) | `/dashboard` | | | ✔ | ✔ |
 | Comptes et rôles | `/accounts` | | | | ✔ |
 | Journal des actions sensibles (lecture seule) | `/admin/journal` | | | | ✔ |
 
@@ -168,6 +168,8 @@ Un visiteur qui ouvre une page protégée est renvoyé vers la connexion ; une p
 **Base créée avant le journal.** Si votre base n'a pas la table `audit_log`, lancez `php database/migrer-journal.php` : le script ajoute la table (vide : ce qui s'est passé avant n'a pas été noté) après une copie de sécurité dans `app/log/`. Si la table existe déjà, le script ne change rien.
 
 **Base créée avec les anciens statuts.** Si votre base a des commandes « Brouillon » ou « Validée » (version à quatre statuts), lancez `php database/migrer-statuts.php` : la base passe à trois statuts sans perdre de données (ces commandes deviennent « En cours »), après une copie de sécurité dans `app/log/`. Si la base a déjà trois statuts, le script ne change rien. `php database/init.php` repart de zéro, mais efface les données.
+
+**Tableau de bord.** Deux tuiles donnent les chiffres du moment et ne suivent pas la période choisie : « Commandes du jour » compte les commandes créées aujourd'hui (le jour est celui du fuseau de l'application, `APP_TIMEZONE`, pas celui de l'heure UTC de la base) et « Commandes en attente » compte les commandes au statut « En cours », quelle que soit leur date, avec un lien vers la liste filtrée (`/orders?status=en_cours`). Les autres tuiles (chiffre d'affaires, commandes, clients) et les graphiques suivent la période choisie.
 
 ## Tri, recherche et paramètres de l'adresse
 

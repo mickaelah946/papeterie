@@ -23,8 +23,18 @@ class DashboardControllerTest extends TestCase
     /** @var SimplePdo&MockObject */
     private $db;
 
+    /** @var string le fuseau de PHP avant le test, remis en place après */
+    private $timezone;
+
+    /** @var list<array{string, array<int, mixed>}> les requêtes de comptage envoyées à la base : texte SQL et valeurs */
+    private $counts = [];
+
     protected function setUp(): void
     {
+        // Les bornes du jour dépendent du fuseau : on le fixe pour que le test donne le même résultat sur toutes les machines.
+        $this->timezone = date_default_timezone_get();
+        date_default_timezone_set('UTC');
+
         $this->app = $this->getMockBuilder(Engine::class)
             ->disableOriginalConstructor()
             ->addMethods(['render', 'request'])
@@ -33,6 +43,11 @@ class DashboardControllerTest extends TestCase
             ->disableOriginalConstructor()
             ->onlyMethods(['fetchAll', 'fetchField'])
             ->getMock();
+    }
+
+    protected function tearDown(): void
+    {
+        date_default_timezone_set($this->timezone);
     }
 
     private function controller(): DashboardController
@@ -79,9 +94,46 @@ class DashboardControllerTest extends TestCase
                 ['name' => 'Cahier 96 pages', 'quantity' => 25],
             ];
         });
+        // Chiffres de démonstration : 131 000 Ar, 4 clients, 2 commandes aujourd'hui, 5 commandes en attente
+        // (5 en attente, alors que la période n'en compte que 3 « En cours » : la tuile ne suit pas la période).
         $this->db->method('fetchField')->willReturnCallback(static function (string $sql): string {
-            return strpos($sql, 'order_lines') !== false ? '131000' : '4';
+            if (strpos($sql, 'order_lines') !== false) {
+                return '131000';
+            }
+            if (strpos($sql, 'FROM customers') !== false) {
+                return '4';
+            }
+
+            return strpos($sql, 'status = ?') !== false ? '5' : '2';
         });
+    }
+
+    /**
+     * Note les requêtes de comptage envoyées à la base (texte SQL et valeurs, dans $this->counts) ; la réponse à chacune est « 0 ».
+     */
+    private function recordCounts(): void
+    {
+        $this->db->method('fetchAll')->willReturn([]);
+        $this->db->method('fetchField')->willReturnCallback(function (string $sql, array $params = []): string {
+            $this->counts[] = [$sql, $params];
+
+            return '0';
+        });
+    }
+
+    /**
+     * Les valeurs envoyées avec la requête qui compte les commandes d'aujourd'hui.
+     *
+     * @return array<int, mixed>
+     */
+    private function todayParams(): array
+    {
+        foreach ($this->counts as [$sql, $params]) {
+            if (strpos($sql, 'created_at >= ? AND created_at < ?') !== false) {
+                return $params;
+            }
+        }
+        $this->fail('La requête des commandes du jour n\'a pas été envoyée.');
     }
 
     public function testDefaultPeriodIsTheCurrentMonthUpToToday(): void
@@ -182,7 +234,8 @@ class DashboardControllerTest extends TestCase
             ->with(
                 'dashboard/index',
                 $this->callback(static function (array $data): bool {
-                    return $data['bars'] === null && $data['line'] === null && $data['revenue'] === 0 && $data['orders_total'] === 0;
+                    return $data['bars'] === null && $data['line'] === null && $data['revenue'] === 0 && $data['orders_total'] === 0
+                        && $data['orders_today'] === 0 && $data['orders_pending'] === 0;
                 })
             );
 
@@ -278,6 +331,94 @@ class DashboardControllerTest extends TestCase
             }));
 
         $this->controller()->index();
+    }
+
+    public function testTodayAndPendingOrdersComeFromTheDatabase(): void
+    {
+        $this->get();
+        $this->stubSeedData();
+
+        $this->app->expects($this->once())
+            ->method('render')
+            ->with('dashboard/index', $this->callback(static function (array $data): bool {
+                return $data['orders_today'] === 2 && $data['orders_pending'] === 5;
+            }));
+
+        $this->controller()->index();
+    }
+
+    public function testTodayAndPendingOrdersDoNotFollowThePeriod(): void
+    {
+        $this->get(['from' => '2026-11-15', 'to' => '2026-12-02']);
+        $this->recordCounts();
+
+        $this->controller()->index();
+
+        // Le jour est celui d'aujourd'hui (le 7 décembre), pas la fin de la période demandée.
+        $this->assertSame(['2026-12-07T00:00:00Z', '2026-12-08T00:00:00Z'], $this->todayParams());
+    }
+
+    public function testTodayAndPendingOrdersAreStillGivenWhenThePeriodIsInvalid(): void
+    {
+        $this->get(['from' => 'hier', 'to' => '2026-12-07']);
+        $this->stubSeedData();
+
+        $this->app->expects($this->once())
+            ->method('render')
+            ->with('dashboard/index', $this->callback(static function (array $data): bool {
+                return is_string($data['error']) && $data['orders_today'] === 2 && $data['orders_pending'] === 5;
+            }));
+
+        $this->controller()->index();
+    }
+
+    public function testPendingOrdersAreTheOnesInProgressWhateverTheirDate(): void
+    {
+        $this->get();
+        $this->recordCounts();
+
+        $this->controller()->index();
+
+        $found = [];
+        foreach ($this->counts as [$sql, $params]) {
+            if (strpos($sql, 'status = ?') !== false) {
+                $found[] = [$sql, $params];
+            }
+        }
+        $this->assertCount(1, $found);
+        $this->assertSame(['en_cours'], $found[0][1]);
+        // Aucune condition de date : une commande en cours depuis des semaines compte aussi.
+        $this->assertStringNotContainsString('created_at', $found[0][0]);
+    }
+
+    public function testTheDayIsTheLocalDayOfTheApplicationConvertedToUtc(): void
+    {
+        // À Madagascar (UTC+3), le 7 décembre commence le 6 à 21 h 00 UTC : une commande passée à 01 h 00 est du 7.
+        date_default_timezone_set('Indian/Antananarivo');
+        $this->get();
+        $this->recordCounts();
+
+        $this->controller()->index();
+
+        $this->assertSame(['2026-12-06T21:00:00Z', '2026-12-07T21:00:00Z'], $this->todayParams());
+    }
+
+    public function testTheDayOfAClockChangeIsTwentyThreeHoursLong(): void
+    {
+        // En France, le 29 mars 2026 est le jour du passage à l'heure d'été : ce jour-là dure 23 heures.
+        date_default_timezone_set('Europe/Paris');
+        $this->app->method('request')->willReturn(new Request(['url' => '/dashboard', 'base' => '/', 'method' => 'GET', 'type' => '', 'query' => new Collection(), 'data' => new Collection()]));
+        $this->recordCounts();
+        $controller = new class ($this->app, $this->db) extends DashboardController {
+            protected function today(): string
+            {
+                return '2026-03-29';
+            }
+        };
+
+        $controller->index();
+
+        $this->assertSame(['2026-03-28T23:00:00Z', '2026-03-29T22:00:00Z'], $this->todayParams());
     }
 
     public function testOneDayPeriodIsAccepted(): void
