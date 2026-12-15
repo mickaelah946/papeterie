@@ -171,7 +171,7 @@ Un visiteur qui ouvre une page protégée est renvoyé vers la connexion ; une p
 
 **Tableau de bord.** Deux tuiles donnent les chiffres du moment et ne suivent pas la période choisie : « Commandes du jour » compte les commandes créées aujourd'hui (le jour est celui du fuseau de l'application, `APP_TIMEZONE`, pas celui de l'heure UTC de la base) et « Commandes en attente » compte les commandes au statut « En cours », quelle que soit leur date, avec un lien vers la liste filtrée (`/orders?status=en_cours`). Les autres tuiles (chiffre d'affaires, commandes, clients) et les graphiques suivent la période choisie.
 
-**Modèles.** Un modèle est une classe qui représente une table et garde les règles d'accès à cette table : le contrôleur ne les réécrit pas. `App\Model\Customer` (table `customers`) cherche un client non supprimé (`findActive`), en ajoute un (`add`), le modifie (`change`) et le supprime logiquement (`softDelete`) ; elle ignore les clients supprimés et n'écrit que les colonnes d'un formulaire (`name`, `phone`, `email`, `address`), jamais `id`, `created_at` ni `deleted_at`. Les listes avec recherche, tri et pagination restent des requêtes SQL du contrôleur. Les modèles se testent sur une vraie base SQLite en mémoire (`tests/Unit/CustomerModelTest.php`).
+**Modèles.** Un modèle est une classe qui représente une table et garde les règles d'accès à cette table : le contrôleur ne les réécrit pas. `App\Model\Customer` (table `customers`) cherche un client non supprimé (`findActive`), en ajoute un (`add`), le modifie (`change`) et le supprime logiquement (`softDelete`). `App\Model\Product` (table `products`) cherche un produit non supprimé (`findActive`, ou `findWithCategory` avec le nom de sa catégorie pour la page du produit), en ajoute un (`add`) et le modifie (`change`). Ces modèles ignorent les lignes supprimées et n'écrivent que les colonnes d'un formulaire (`name`, `phone`, `email`, `address` pour un client ; `category_id`, `name`, `price`, `stock` pour un produit), jamais `id`, `created_at` ni `deleted_at`. Les listes (recherche, tri, filtre par catégorie, pagination) restent des requêtes SQL du contrôleur. Les modèles se testent sur une vraie base SQLite en mémoire (`tests/Unit/CustomerModelTest.php`, `tests/Unit/ProductModelTest.php`).
 
 ## Tri, recherche et paramètres de l'adresse
 
@@ -207,7 +207,7 @@ Le tri, la recherche et le filtre se choisissent dans l'adresse (`?clé=valeur`)
 | `public/index.php` | Seul point d'entrée web : reçoit toutes les requêtes |
 | `app/config/routes.php` | Liste des routes (adresse → contrôleur) |
 | `app/Controller/` | Les contrôleurs : reçoivent la requête et préparent la réponse |
-| `app/Model/` | Les modèles : une classe par table, avec les règles d'accès à cette table (`Customer` : clients ; `Post.php` est l'exemple fourni avec Flight) |
+| `app/Model/` | Les modèles : une classe par table, avec les règles d'accès à cette table (`Customer` : clients ; `Product` : produits ; `Post.php` est l'exemple fourni avec Flight) |
 | `app/Middleware/` | Les vérifications avant une route (en-têtes de sécurité, droits) |
 | `app/Utils/` | Classes d'aide : session et connexion (`Auth`), journal des actions sensibles (`AuditLog`), validation des formulaires, graphiques (`ChartBuilder`), mise en forme (`Format`), tri des listes (`Sorting`) |
 | `app/views/` | Les pages HTML (Twig) |
