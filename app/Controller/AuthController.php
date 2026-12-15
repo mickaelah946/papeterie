@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controller;
 
+use App\Utils\AuditLog;
 use App\Utils\Auth;
 use App\Utils\CsrfGuard;
 use App\Utils\Flash;
@@ -39,13 +40,17 @@ class AuthController
     /** @var CsrfGuard */
     private $csrf;
 
-    public function __construct(Engine $app, SimplePdo $db, Auth $auth, Flash $flash, CsrfGuard $csrf)
+    /** @var AuditLog */
+    private $audit;
+
+    public function __construct(Engine $app, SimplePdo $db, Auth $auth, Flash $flash, CsrfGuard $csrf, AuditLog $audit)
     {
         $this->app = $app;
         $this->db = $db;
         $this->auth = $auth;
         $this->flash = $flash;
         $this->csrf = $csrf;
+        $this->audit = $audit;
     }
 
     // ------------------------------------------------------------------
@@ -154,6 +159,7 @@ class AuthController
         if ($user === null) {
             // Même durée de calcul que pour un vrai compte : on ne révèle pas si l'e-mail existe.
             password_hash($password, PASSWORD_DEFAULT);
+            $this->recordFailedLogin($email, null);
             $this->renderLogin($email, self::BAD_CREDENTIALS, 401);
 
             return;
@@ -162,6 +168,7 @@ class AuthController
         $hash = (string) $user['password_hash'];
         $role = (string) $user['role'];
         if (!password_verify($password, $hash) || !in_array($role, Auth::ACCOUNT_ROLES, true)) {
+            $this->recordFailedLogin($email, (int) $user['id']);
             $this->renderLogin($email, self::BAD_CREDENTIALS, 401);
 
             return;
@@ -218,6 +225,25 @@ class AuthController
         $this->app->redirect(self::HOME_AFTER_LOGIN);
 
         return true;
+    }
+
+    /**
+     * Note une connexion échouée dans le journal : personne n'est connecté, et le compte visé est indiqué s'il existe.
+     *
+     * L'adresse saisie est notée seulement si elle a la forme d'une adresse e-mail : un mot de passe tapé par
+     * erreur dans ce champ n'entre jamais dans le journal. Le mot de passe saisi n'est jamais noté.
+     */
+    private function recordFailedLogin(string $email, ?int $accountId): void
+    {
+        $looksLikeAnEmail = mb_strlen($email) <= 100 && filter_var($email, FILTER_VALIDATE_EMAIL) !== false;
+
+        $this->audit->record(
+            AuditLog::LOGIN_FAILED,
+            null,
+            $accountId !== null ? AuditLog::TARGET_USER : null,
+            $accountId,
+            $looksLikeAnEmail ? 'E-mail saisi : ' . $email : 'E-mail saisi : adresse non valide'
+        );
     }
 
     private function emailExists(string $email): bool

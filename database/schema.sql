@@ -4,6 +4,7 @@
 PRAGMA foreign_keys = ON;
 
 -- On supprime d'abord les tables qui dépendent des autres.
+DROP TABLE IF EXISTS audit_log;
 DROP TABLE IF EXISTS order_status_history;
 DROP TABLE IF EXISTS order_lines;
 DROP TABLE IF EXISTS orders;
@@ -86,6 +87,26 @@ CREATE TABLE order_status_history (
 );
 CREATE INDEX idx_history_order ON order_status_history(order_id);
 CREATE INDEX idx_history_user  ON order_status_history(user_id);
+
+-- Journal des actions sensibles (audit) : qui a fait quoi, sur quoi, et quand. Les lignes ne sont jamais modifiées.
+-- user_id = la personne connectée qui a agi ; il reste vide pour une connexion échouée (personne n'est connecté).
+-- target_type et target_id = l'élément touché (un compte, un client...). Pas de clé étrangère : la ligne du journal
+-- doit rester même si l'élément est un jour supprimé pour de bon.
+-- detail = une courte phrase écrite par l'application. Jamais de mot de passe, de jeton ni de contenu de formulaire.
+-- Les listes d'actions et de cibles sont celles de App\Utils\AuditLog.
+CREATE TABLE audit_log (
+    id          INTEGER PRIMARY KEY,
+    user_id     INTEGER REFERENCES users(id) ON DELETE RESTRICT,
+    action      TEXT NOT NULL
+                CHECK (action IN ('login_failed', 'role_changed', 'delete_soft', 'delete_hard')),
+    target_type TEXT CHECK (target_type IS NULL OR target_type IN ('user', 'customer', 'product', 'order')),
+    target_id   INTEGER,
+    detail      TEXT,
+    created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+CREATE INDEX idx_audit_created ON audit_log(created_at);
+CREATE INDEX idx_audit_action  ON audit_log(action);
+CREATE INDEX idx_audit_user    ON audit_log(user_id);
 
 -- Index sur les clés étrangères, pour accélérer les jointures.
 CREATE INDEX idx_products_category ON products(category_id);
