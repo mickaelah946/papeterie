@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit;
 
 use App\Controller\ProductController;
+use App\Model\Product;
 use App\Utils\CsrfGuard;
 use App\Utils\Flash;
 use flight\database\SimplePdo;
@@ -25,6 +26,9 @@ class ProductControllerTest extends TestCase
     /** @var SimplePdo&MockObject */
     private $db;
 
+    /** @var Product&MockObject le faux modèle des produits : la vraie base est testée dans ProductModelTest */
+    private $products;
+
     /** @var ArraySession */
     private $session;
 
@@ -43,7 +47,11 @@ class ProductControllerTest extends TestCase
 
         $this->db = $this->getMockBuilder(SimplePdo::class)
             ->disableOriginalConstructor()
-            ->onlyMethods(['fetchAll', 'fetchField', 'insert', 'update', 'delete'])
+            ->onlyMethods(['fetchAll', 'fetchField', 'update', 'delete'])
+            ->getMock();
+        $this->products = $this->getMockBuilder(Product::class)
+            ->disableOriginalConstructor()
+            ->onlyMethods(['findActive', 'findWithCategory', 'add', 'change'])
             ->getMock();
 
         $this->session = new ArraySession();
@@ -54,7 +62,18 @@ class ProductControllerTest extends TestCase
 
     private function controller(): ProductController
     {
-        return new ProductController($this->app, $this->db, new Flash($this->session), $this->csrf);
+        $controller = new class ($this->app, $this->db, new Flash($this->session), $this->csrf) extends ProductController {
+            /** @var Product le faux modèle donné par le test */
+            public $model;
+
+            protected function products(SimplePdo $db): Product
+            {
+                return $this->model;
+            }
+        };
+        $controller->model = $this->products;
+
+        return $controller;
     }
 
     /**
@@ -246,10 +265,8 @@ class ProductControllerTest extends TestCase
             'id' => 3, 'name' => 'Stylo bleu', 'price' => 500, 'stock' => 300,
             'created_at' => '2026-12-01T09:00:00Z', 'category_id' => 2, 'category' => 'Stylos et crayons',
         ];
-        $this->db->expects($this->once())
-            ->method('fetchAll')
-            ->with($this->logicalAnd($this->stringContains('p.id = ?'), $this->stringContains('p.deleted_at IS NULL')), [3])
-            ->willReturn([$product]);
+        $this->products->expects($this->once())->method('findWithCategory')->with(3)->willReturn($product);
+        $this->db->expects($this->never())->method('fetchAll');
 
         $this->app->expects($this->never())->method('notFound');
         $this->app->expects($this->once())
@@ -261,8 +278,8 @@ class ProductControllerTest extends TestCase
 
     public function testShowUnknownOrDeletedProductIsNotFound(): void
     {
-        // Aucune ligne : l'identifiant n'existe pas, ou le produit est supprimé (deleted_at rempli).
-        $this->db->method('fetchAll')->willReturn([]);
+        // Le modèle ne trouve rien : l'identifiant n'existe pas, ou le produit est supprimé (deleted_at rempli).
+        $this->products->method('findWithCategory')->willReturn(null);
 
         $this->app->expects($this->never())->method('render');
         $this->app->expects($this->once())->method('notFound');
@@ -289,10 +306,10 @@ class ProductControllerTest extends TestCase
      */
     public function testShowSendsTheIdAsAnIntegerParameter($id, int $expected): void
     {
-        $this->db->expects($this->once())
-            ->method('fetchAll')
-            ->with($this->anything(), [$expected])
-            ->willReturn([]);
+        $this->products->expects($this->once())
+            ->method('findWithCategory')
+            ->with($expected)
+            ->willReturn(null);
 
         $this->controller()->show($id);
     }
@@ -370,10 +387,10 @@ class ProductControllerTest extends TestCase
         $this->post($this->validForm());
         $this->db->method('fetchAll')->willReturn($this->categoryList());
 
-        $this->db->expects($this->once())
-            ->method('insert')
-            ->with('products', ['category_id' => 2, 'name' => 'Stylo bleu', 'price' => 500, 'stock' => 300])
-            ->willReturn('9');
+        $this->products->expects($this->once())
+            ->method('add')
+            ->with(['category_id' => 2, 'name' => 'Stylo bleu', 'price' => 500, 'stock' => 300])
+            ->willReturn(9);
         $this->app->expects($this->never())->method('render');
         $this->app->expects($this->once())->method('redirect')->with('/products/9');
 
@@ -408,7 +425,7 @@ class ProductControllerTest extends TestCase
         $this->post(array_merge($this->validForm(), $changes));
         $this->db->method('fetchAll')->willReturn($this->categoryList());
 
-        $this->db->expects($this->never())->method('insert');
+        $this->products->expects($this->never())->method('add');
         $this->app->expects($this->never())->method('redirect');
         $this->app->expects($this->once())
             ->method('render')
@@ -448,7 +465,7 @@ class ProductControllerTest extends TestCase
         $this->post($data);
         $this->db->method('fetchAll')->willReturn($this->categoryList());
 
-        $this->db->expects($this->never())->method('insert');
+        $this->products->expects($this->never())->method('add');
         $this->app->expects($this->never())->method('redirect');
         $this->app->expects($this->once())
             ->method('render')
@@ -474,13 +491,11 @@ class ProductControllerTest extends TestCase
 
     public function testEditRendersTheFormFilledWithTheCurrentValues(): void
     {
-        $this->db->expects($this->exactly(2))
+        $this->products->expects($this->once())->method('findActive')->with(4)->willReturn($this->existingProduct());
+        $this->db->expects($this->once())
             ->method('fetchAll')
-            ->withConsecutive(
-                [$this->logicalAnd($this->stringContains('FROM products'), $this->stringContains('deleted_at IS NULL')), [4]],
-                [$this->stringContains('FROM categories')]
-            )
-            ->willReturnOnConsecutiveCalls([$this->existingProduct()], $this->categoryList());
+            ->with($this->stringContains('FROM categories'))
+            ->willReturn($this->categoryList());
 
         $this->app->expects($this->once())
             ->method('render')
@@ -497,7 +512,7 @@ class ProductControllerTest extends TestCase
 
     public function testEditUnknownOrDeletedProductIsNotFound(): void
     {
-        $this->db->method('fetchAll')->willReturn([]);
+        $this->products->method('findActive')->willReturn(null);
 
         $this->app->expects($this->never())->method('render');
         $this->app->expects($this->once())->method('notFound');
@@ -508,11 +523,14 @@ class ProductControllerTest extends TestCase
     public function testUpdateSavesAValidProductThenRedirectsToItsPage(): void
     {
         $this->post($this->validForm());
-        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->existingProduct()], $this->categoryList());
+        $this->products->method('findActive')->willReturn($this->existingProduct());
+        $this->db->method('fetchAll')->willReturn($this->categoryList());
 
-        $this->db->expects($this->once())
-            ->method('update')
-            ->with('products', ['category_id' => 2, 'name' => 'Stylo bleu', 'price' => 500, 'stock' => 300], 'id = ? AND deleted_at IS NULL', [4]);
+        $this->products->expects($this->once())
+            ->method('change')
+            ->with(4, ['category_id' => 2, 'name' => 'Stylo bleu', 'price' => 500, 'stock' => 300])
+            ->willReturn(1);
+        $this->products->expects($this->never())->method('add');
         $this->app->expects($this->never())->method('render');
         $this->app->expects($this->once())->method('redirect')->with('/products/4');
 
@@ -524,9 +542,10 @@ class ProductControllerTest extends TestCase
     public function testUpdateWithInvalidDataShowsTheFormAgainAndChangesNothing(): void
     {
         $this->post(array_merge($this->validForm(), ['price' => 'abc']));
-        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->existingProduct()], $this->categoryList(), $this->categoryList());
+        $this->products->method('findActive')->willReturn($this->existingProduct());
+        $this->db->method('fetchAll')->willReturn($this->categoryList());
 
-        $this->db->expects($this->never())->method('update');
+        $this->products->expects($this->never())->method('change');
         $this->app->expects($this->never())->method('redirect');
         $this->app->expects($this->once())
             ->method('render')
@@ -553,9 +572,10 @@ class ProductControllerTest extends TestCase
     {
         $this->csrf->token();
         $this->post($data);
-        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->existingProduct()], $this->categoryList(), $this->categoryList());
+        $this->products->method('findActive')->willReturn($this->existingProduct());
+        $this->db->method('fetchAll')->willReturn($this->categoryList());
 
-        $this->db->expects($this->never())->method('update');
+        $this->products->expects($this->never())->method('change');
         $this->app->expects($this->never())->method('redirect');
         $this->app->expects($this->once())->method('render');
 
@@ -567,9 +587,9 @@ class ProductControllerTest extends TestCase
     public function testUpdateUnknownProductIsNotFoundAndChangesNothing(): void
     {
         $this->post($this->validForm());
-        $this->db->method('fetchAll')->willReturn([]);
+        $this->products->method('findActive')->willReturn(null);
 
-        $this->db->expects($this->never())->method('update');
+        $this->products->expects($this->never())->method('change');
         $this->app->expects($this->never())->method('render');
         $this->app->expects($this->once())->method('notFound');
 
@@ -583,7 +603,7 @@ class ProductControllerTest extends TestCase
     public function testConfirmDeleteAsksConfirmationAndDeletesNothing(): void
     {
         $product = $this->existingProduct();
-        $this->db->method('fetchAll')->willReturn([$product]);
+        $this->products->method('findActive')->willReturn($product);
 
         $this->db->expects($this->never())->method('update');
         $this->db->expects($this->never())->method('delete');
@@ -596,7 +616,7 @@ class ProductControllerTest extends TestCase
 
     public function testConfirmDeleteUnknownProductIsNotFound(): void
     {
-        $this->db->method('fetchAll')->willReturn([]);
+        $this->products->method('findActive')->willReturn(null);
 
         $this->app->expects($this->never())->method('render');
         $this->app->expects($this->once())->method('notFound');
@@ -606,7 +626,7 @@ class ProductControllerTest extends TestCase
 
     public function testDeleteIsLogicalAndRedirectsToTheCatalog(): void
     {
-        $this->db->method('fetchAll')->willReturn([$this->existingProduct()]);
+        $this->products->method('findActive')->willReturn($this->existingProduct());
         $this->post(['csrf_token' => $this->csrf->token()]);
 
         $this->db->expects($this->never())->method('delete');
@@ -631,7 +651,7 @@ class ProductControllerTest extends TestCase
 
     public function testDeleteWithBadCsrfTokenIsRefused(): void
     {
-        $this->db->method('fetchAll')->willReturn([$this->existingProduct()]);
+        $this->products->method('findActive')->willReturn($this->existingProduct());
         $this->csrf->token();
         $this->post(['csrf_token' => 'faux']);
 
@@ -646,7 +666,7 @@ class ProductControllerTest extends TestCase
 
     public function testDeleteUnknownProductIsNotFound(): void
     {
-        $this->db->method('fetchAll')->willReturn([]);
+        $this->products->method('findActive')->willReturn(null);
         $this->post(['csrf_token' => $this->csrf->token()]);
 
         $this->db->expects($this->never())->method('update');
@@ -657,7 +677,7 @@ class ProductControllerTest extends TestCase
 
     public function testPurgeDeletesTheRowForGoodWhenNoOrderLineUsesTheProduct(): void
     {
-        $this->db->method('fetchAll')->willReturn([$this->existingProduct()]);
+        $this->products->method('findActive')->willReturn($this->existingProduct());
         $this->db->expects($this->once())
             ->method('fetchField')
             ->with($this->stringContains('FROM order_lines WHERE product_id = ?'), [4])
@@ -674,7 +694,7 @@ class ProductControllerTest extends TestCase
 
     public function testPurgeIsBlockedWhileOrderLinesStillUseTheProduct(): void
     {
-        $this->db->method('fetchAll')->willReturn([$this->existingProduct()]);
+        $this->products->method('findActive')->willReturn($this->existingProduct());
         $this->db->method('fetchField')->willReturn('1');
         $this->post(['csrf_token' => $this->csrf->token()]);
 
@@ -696,7 +716,7 @@ class ProductControllerTest extends TestCase
 
     public function testPurgeIsBlockedWhenTheDatabaseRefusesTheDelete(): void
     {
-        $this->db->method('fetchAll')->willReturn([$this->existingProduct()]);
+        $this->products->method('findActive')->willReturn($this->existingProduct());
         $this->db->method('fetchField')->willReturn('0');
         $this->db->method('delete')->willThrowException(new PDOException('FOREIGN KEY constraint failed'));
         $this->post(['csrf_token' => $this->csrf->token()]);
@@ -711,7 +731,7 @@ class ProductControllerTest extends TestCase
 
     public function testPurgeWithBadCsrfTokenIsRefused(): void
     {
-        $this->db->method('fetchAll')->willReturn([$this->existingProduct()]);
+        $this->products->method('findActive')->willReturn($this->existingProduct());
         $this->csrf->token();
         $this->post([]);
 
@@ -725,7 +745,7 @@ class ProductControllerTest extends TestCase
 
     public function testPurgeUnknownProductIsNotFound(): void
     {
-        $this->db->method('fetchAll')->willReturn([]);
+        $this->products->method('findActive')->willReturn(null);
         $this->post(['csrf_token' => $this->csrf->token()]);
 
         $this->db->expects($this->never())->method('delete');

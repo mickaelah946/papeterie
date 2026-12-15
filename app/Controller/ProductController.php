@@ -4,18 +4,21 @@ declare(strict_types=1);
 
 namespace App\Controller;
 
+use App\Model\Product;
 use App\Utils\CsrfGuard;
 use App\Utils\Flash;
 use App\Utils\ProductValidator;
 use App\Utils\Sorting;
 use flight\database\SimplePdo;
 use flight\Engine;
-use flight\util\Collection;
 use PDOException;
 
 /**
  * Produits : le catalogue et le détail sont visibles par tout le monde (visiteurs compris).
  * La création et la modification sont réservées au gestionnaire et à l'administrateur (voir routes.php).
+ *
+ * Le catalogue et les catégories sont des requêtes SQL d'ici ; chercher, ajouter et modifier un produit
+ * passent par le modèle App\Model\Product.
  */
 class ProductController
 {
@@ -127,23 +130,17 @@ class ProductController
      */
     public function show($id): void
     {
-        // L'identifiant est converti en entier et passé en paramètre (?), jamais collé dans le SQL.
+        // L'identifiant est converti en entier avant d'aller au modèle, qui le passe en paramètre lié.
         // Un produit supprimé (deleted_at rempli) est traité comme introuvable.
-        $rows = $this->db->fetchAll(
-            'SELECT p.id, p.name, p.price, p.stock, p.created_at, c.id AS category_id, c.name AS category
-             FROM products p
-             JOIN categories c ON c.id = p.category_id
-             WHERE p.id = ? AND p.deleted_at IS NULL',
-            [(int) $id]
-        );
+        $product = $this->products($this->db)->findWithCategory((int) $id);
 
-        // Aucune ligne : on affiche la page 404 (voir services.php).
-        if (count($rows) === 0) {
+        // Aucun produit : on affiche la page 404 (voir services.php).
+        if ($product === null) {
             $this->app->notFound();
             return;
         }
 
-        $this->app->render('products/show', ['product' => $rows[0]]);
+        $this->app->render('products/show', ['product' => $product]);
     }
 
     /**
@@ -174,7 +171,7 @@ class ProductController
             return;
         }
 
-        $id = $this->db->insert('products', $result['data']);
+        $id = $this->products($this->db)->add($result['data']);
 
         $this->flash->set('Le produit « ' . $result['data']['name'] . ' » a été ajouté.');
         $this->app->redirect('/products/' . $id);
@@ -230,7 +227,7 @@ class ProductController
             return;
         }
 
-        $this->db->update('products', $result['data'], 'id = ? AND deleted_at IS NULL', [$productId]);
+        $this->products($this->db)->change($productId, $result['data']);
 
         $this->flash->set('Le produit « ' . $result['data']['name'] . ' » a été modifié.');
         $this->app->redirect('/products/' . $productId);
@@ -334,9 +331,9 @@ class ProductController
     }
 
     /**
-     * @param Collection|array<string, mixed> $product
+     * @param array<string, mixed> $product
      */
-    private function renderDelete($product, ?string $error = null, int $status = 200): void
+    private function renderDelete(array $product, ?string $error = null, int $status = 200): void
     {
         if ($status !== 200) {
             $this->app->response()->status($status);
@@ -354,18 +351,19 @@ class ProductController
      *
      * @param string|int $id
      *
-     * @return Collection|array<string, mixed>|null
+     * @return array<string, mixed>|null
      */
-    private function findProduct($id)
+    private function findProduct($id): ?array
     {
-        $rows = $this->db->fetchAll(
-            'SELECT id, category_id, name, price, stock
-             FROM products
-             WHERE id = ? AND deleted_at IS NULL',
-            [(int) $id]
-        );
+        return $this->products($this->db)->findActive((int) $id);
+    }
 
-        return $rows[0] ?? null;
+    /**
+     * Le modèle des produits. Méthode à part pour pouvoir donner un faux modèle dans les tests.
+     */
+    protected function products(SimplePdo $db): Product
+    {
+        return new Product($db);
     }
 
     /**

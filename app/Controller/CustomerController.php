@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controller;
 
+use App\Model\Customer;
 use App\Utils\AuditLog;
 use App\Utils\Auth;
 use App\Utils\CsrfGuard;
@@ -13,11 +14,13 @@ use App\Utils\Pagination;
 use App\Utils\Sorting;
 use flight\database\SimplePdo;
 use flight\Engine;
-use flight\util\Collection;
 use PDOException;
 
 /**
  * Clients : liste (recherche, tri, pagination), détail, création, modification et suppression (étape 6).
+ *
+ * La liste et les commandes d'un client sont des requêtes SQL d'ici ; chercher, ajouter, modifier et supprimer
+ * un client passent par le modèle App\Model\Customer.
  */
 class CustomerController
 {
@@ -188,7 +191,7 @@ class CustomerController
             return;
         }
 
-        $id = $this->db->insert('customers', $result['data']);
+        $id = $this->customers($this->db)->add($result['data']);
 
         // On envoie vers la fiche du nouveau client : avec la pagination, il ne serait pas sur la première page de la liste.
         $this->flash->set('Le client « ' . $result['data']['name'] . ' » a été ajouté.');
@@ -246,7 +249,7 @@ class CustomerController
             return;
         }
 
-        $this->db->update('customers', $result['data'], 'id = ? AND deleted_at IS NULL', [$customerId]);
+        $this->customers($this->db)->change($customerId, $result['data']);
 
         $this->flash->set('Le client « ' . $result['data']['name'] . ' » a été modifié.');
         $this->app->redirect('/customers/' . $customerId);
@@ -293,12 +296,7 @@ class CustomerController
         $user = $this->auth->user();
         $actorId = $user !== null ? $user['id'] : null;
         $this->db->transaction(function (SimplePdo $db) use ($customer, $actorId): void {
-            $deleted = $db->update(
-                'customers',
-                ['deleted_at' => gmdate('Y-m-d\TH:i:s\Z')],
-                'id = ? AND deleted_at IS NULL',
-                [(int) $customer['id']]
-            );
+            $deleted = $this->customers($db)->softDelete((int) $customer['id']);
             if ($deleted > 0) {
                 $this->audit->record(
                     AuditLog::DELETE_SOFT,
@@ -380,18 +378,20 @@ class CustomerController
      *
      * @param string|int $id
      *
-     * @return Collection|array<string, mixed>|null
+     * @return array<string, mixed>|null
      */
-    private function findCustomer($id)
+    private function findCustomer($id): ?array
     {
-        $rows = $this->db->fetchAll(
-            'SELECT id, name, phone, email, address, created_at
-             FROM customers
-             WHERE id = ? AND deleted_at IS NULL',
-            [(int) $id]
-        );
+        return $this->customers($this->db)->findActive((int) $id);
+    }
 
-        return $rows[0] ?? null;
+    /**
+     * Le modèle des clients, sur la connexion donnée (celle de la transaction quand il y en a une).
+     * Méthode à part pour pouvoir donner un faux modèle dans les tests.
+     */
+    protected function customers(SimplePdo $db): Customer
+    {
+        return new Customer($db);
     }
 
     /**
@@ -423,9 +423,9 @@ class CustomerController
     }
 
     /**
-     * @param Collection|array<string, mixed> $customer
+     * @param array<string, mixed> $customer
      */
-    private function renderDelete($customer, ?string $error = null, int $status = 200): void
+    private function renderDelete(array $customer, ?string $error = null, int $status = 200): void
     {
         if ($status !== 200) {
             $this->app->response()->status($status);

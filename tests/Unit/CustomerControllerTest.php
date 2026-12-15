@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit;
 
 use App\Controller\CustomerController;
+use App\Model\Customer;
 use App\Utils\AuditLog;
 use App\Utils\Auth;
 use App\Utils\CsrfGuard;
@@ -42,6 +43,9 @@ class CustomerControllerTest extends TestCase
     /** @var AuditLog&MockObject */
     private $audit;
 
+    /** @var Customer&MockObject le faux modèle des clients : la vraie base est testée dans CustomerModelTest */
+    private $customers;
+
     /** @var bool vrai pendant qu'une transaction est ouverte (voir setUp) */
     private $inTransaction = false;
 
@@ -55,7 +59,7 @@ class CustomerControllerTest extends TestCase
 
         $this->db = $this->getMockBuilder(SimplePdo::class)
             ->disableOriginalConstructor()
-            ->onlyMethods(['insert', 'update', 'fetchAll', 'fetchField', 'delete', 'transaction'])
+            ->onlyMethods(['fetchAll', 'fetchField', 'delete', 'transaction'])
             ->getMock();
         // transaction() exécute la fonction reçue, et on note qu'elle tourne « dans une transaction ».
         $this->db->method('transaction')->willReturnCallback(function (callable $callback) {
@@ -67,6 +71,10 @@ class CustomerControllerTest extends TestCase
             }
         });
         $this->audit = $this->createMock(AuditLog::class);
+        $this->customers = $this->getMockBuilder(Customer::class)
+            ->disableOriginalConstructor()
+            ->onlyMethods(['findActive', 'add', 'change', 'softDelete'])
+            ->getMock();
 
         $this->session = new ArraySession();
         $this->csrf = new CsrfGuard($this->session);
@@ -77,7 +85,18 @@ class CustomerControllerTest extends TestCase
 
     private function controller(): CustomerController
     {
-        return new CustomerController($this->app, $this->db, new Flash($this->session), $this->csrf, $this->auth, $this->audit);
+        $controller = new class ($this->app, $this->db, new Flash($this->session), $this->csrf, $this->auth, $this->audit) extends CustomerController {
+            /** @var Customer le faux modèle donné par le test */
+            public $model;
+
+            protected function customers(SimplePdo $db): Customer
+            {
+                return $this->model;
+            }
+        };
+        $controller->model = $this->customers;
+
+        return $controller;
     }
 
     /**
@@ -318,7 +337,8 @@ class CustomerControllerTest extends TestCase
     {
         $customer = ['id' => 6, 'name' => 'Librairie Test'];
         $orders = [['id' => 2, 'status' => 'livree', 'created_at' => '2026-12-03T14:00:00Z', 'total' => '44000']];
-        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$customer], $orders);
+        $this->customers->expects($this->once())->method('findActive')->with(6)->willReturn($customer);
+        $this->db->method('fetchAll')->willReturn($orders);
 
         $this->app->expects($this->once())
             ->method('render')
@@ -330,13 +350,11 @@ class CustomerControllerTest extends TestCase
     public function testShowAsManagerListsOrdersOfAllUsers(): void
     {
         $this->auth->login(2, 'Gestionnaire Test', 'gestionnaire');
-        $this->db->expects($this->exactly(2))
+        $this->customers->method('findActive')->willReturn(['id' => 6, 'name' => 'Librairie Test']);
+        $this->db->expects($this->once())
             ->method('fetchAll')
-            ->withConsecutive(
-                [$this->anything(), [6]],
-                [$this->logicalNot($this->stringContains('o.user_id')), [6]]
-            )
-            ->willReturnOnConsecutiveCalls([['id' => 6, 'name' => 'Librairie Test']], []);
+            ->with($this->logicalNot($this->stringContains('o.user_id')), [6])
+            ->willReturn([]);
 
         $this->controller()->show('6');
     }
@@ -344,20 +362,19 @@ class CustomerControllerTest extends TestCase
     public function testShowAsUserListsOnlyHisOwnOrders(): void
     {
         $this->auth->login(3, 'Employe Test', 'utilisateur');
-        $this->db->expects($this->exactly(2))
+        $this->customers->method('findActive')->willReturn(['id' => 6, 'name' => 'Librairie Test']);
+        $this->db->expects($this->once())
             ->method('fetchAll')
-            ->withConsecutive(
-                [$this->anything(), [6]],
-                [$this->stringContains('o.user_id = ?'), [6, 3]]
-            )
-            ->willReturnOnConsecutiveCalls([['id' => 6, 'name' => 'Librairie Test']], []);
+            ->with($this->stringContains('o.user_id = ?'), [6, 3])
+            ->willReturn([]);
 
         $this->controller()->show('6');
     }
 
     public function testShowUnknownCustomerIsNotFound(): void
     {
-        $this->db->method('fetchAll')->willReturn([]);
+        $this->customers->expects($this->once())->method('findActive')->with(9999)->willReturn(null);
+        $this->db->expects($this->never())->method('fetchAll');
 
         $this->app->expects($this->never())->method('render');
         $this->app->expects($this->once())->method('notFound');
@@ -391,15 +408,15 @@ class CustomerControllerTest extends TestCase
             'address' => 'Antsirabe',
         ]);
 
-        $this->db->expects($this->once())
-            ->method('insert')
-            ->with('customers', [
+        $this->customers->expects($this->once())
+            ->method('add')
+            ->with([
                 'name' => 'Librairie Test',
                 'phone' => '034 11 222 33',
                 'email' => null,
                 'address' => 'Antsirabe',
             ])
-            ->willReturn('6');
+            ->willReturn(6);
         $this->app->expects($this->never())->method('render');
         $this->app->expects($this->once())->method('redirect')->with('/customers/6');
 
@@ -417,7 +434,7 @@ class CustomerControllerTest extends TestCase
             'address' => 'Ma rue',
         ]);
 
-        $this->db->expects($this->never())->method('insert');
+        $this->customers->expects($this->never())->method('add');
         $this->app->expects($this->never())->method('redirect');
         $this->app->expects($this->once())
             ->method('render')
@@ -457,7 +474,7 @@ class CustomerControllerTest extends TestCase
         $this->csrf->token();
         $this->post($data);
 
-        $this->db->expects($this->never())->method('insert');
+        $this->customers->expects($this->never())->method('add');
         $this->app->expects($this->never())->method('redirect');
         $this->app->expects($this->once())
             ->method('render')
@@ -494,7 +511,7 @@ class CustomerControllerTest extends TestCase
 
     public function testEditRendersFormFilledWithCurrentValues(): void
     {
-        $this->db->method('fetchAll')->willReturn([$this->existingCustomer()]);
+        $this->customers->expects($this->once())->method('findActive')->with(4)->willReturn($this->existingCustomer());
 
         $this->app->expects($this->once())
             ->method('render')
@@ -517,7 +534,7 @@ class CustomerControllerTest extends TestCase
 
     public function testEditUnknownCustomerIsNotFound(): void
     {
-        $this->db->method('fetchAll')->willReturn([]);
+        $this->customers->method('findActive')->willReturn(null);
 
         $this->app->expects($this->never())->method('render');
         $this->app->expects($this->once())->method('notFound');
@@ -527,7 +544,7 @@ class CustomerControllerTest extends TestCase
 
     public function testUpdateSavesValidDataThenRedirectsToTheCustomer(): void
     {
-        $this->db->method('fetchAll')->willReturn([$this->existingCustomer()]);
+        $this->customers->method('findActive')->willReturn($this->existingCustomer());
         $this->post([
             'csrf_token' => $this->csrf->token(),
             'name' => ' Association Fihavanana 2 ',
@@ -536,21 +553,19 @@ class CustomerControllerTest extends TestCase
             'address' => 'Isotry',
         ]);
 
-        $this->db->expects($this->once())
-            ->method('update')
+        $this->customers->expects($this->once())
+            ->method('change')
             ->with(
-                'customers',
+                4,
                 [
                     'name' => 'Association Fihavanana 2',
                     'phone' => null,
                     'email' => 'fihavanana@asso.test',
                     'address' => 'Isotry',
-                ],
-                'id = ? AND deleted_at IS NULL',
-                [4]
+                ]
             )
             ->willReturn(1);
-        $this->db->expects($this->never())->method('insert');
+        $this->customers->expects($this->never())->method('add');
         $this->app->expects($this->never())->method('render');
         $this->app->expects($this->once())->method('redirect')->with('/customers/4');
 
@@ -564,14 +579,14 @@ class CustomerControllerTest extends TestCase
 
     public function testUpdateWithInvalidDataShowsFormAgainAndChangesNothing(): void
     {
-        $this->db->method('fetchAll')->willReturn([$this->existingCustomer()]);
+        $this->customers->method('findActive')->willReturn($this->existingCustomer());
         $this->post([
             'csrf_token' => $this->csrf->token(),
             'name' => '',
             'email' => 'pas-un-email',
         ]);
 
-        $this->db->expects($this->never())->method('update');
+        $this->customers->expects($this->never())->method('change');
         $this->app->expects($this->never())->method('redirect');
         $this->app->expects($this->once())
             ->method('render')
@@ -595,11 +610,11 @@ class CustomerControllerTest extends TestCase
      */
     public function testUpdateWithBadCsrfTokenIsRefused(array $data): void
     {
-        $this->db->method('fetchAll')->willReturn([$this->existingCustomer()]);
+        $this->customers->method('findActive')->willReturn($this->existingCustomer());
         $this->csrf->token();
         $this->post($data);
 
-        $this->db->expects($this->never())->method('update');
+        $this->customers->expects($this->never())->method('change');
         $this->app->expects($this->never())->method('redirect');
         $this->app->expects($this->once())
             ->method('render')
@@ -617,10 +632,10 @@ class CustomerControllerTest extends TestCase
 
     public function testUpdateUnknownCustomerIsNotFoundAndChangesNothing(): void
     {
-        $this->db->method('fetchAll')->willReturn([]);
+        $this->customers->method('findActive')->willReturn(null);
         $this->post(['csrf_token' => $this->csrf->token(), 'name' => 'X']);
 
-        $this->db->expects($this->never())->method('update');
+        $this->customers->expects($this->never())->method('change');
         $this->app->expects($this->never())->method('redirect');
         $this->app->expects($this->once())->method('notFound');
 
@@ -634,9 +649,9 @@ class CustomerControllerTest extends TestCase
     public function testConfirmDeleteAsksConfirmationAndDeletesNothing(): void
     {
         $customer = $this->existingCustomer();
-        $this->db->method('fetchAll')->willReturn([$customer]);
+        $this->customers->method('findActive')->willReturn($customer);
 
-        $this->db->expects($this->never())->method('update');
+        $this->customers->expects($this->never())->method('softDelete');
         $this->app->expects($this->once())
             ->method('render')
             ->with('customers/delete', [
@@ -650,7 +665,7 @@ class CustomerControllerTest extends TestCase
 
     public function testConfirmDeleteUnknownCustomerIsNotFound(): void
     {
-        $this->db->method('fetchAll')->willReturn([]);
+        $this->customers->method('findActive')->willReturn(null);
 
         $this->app->expects($this->never())->method('render');
         $this->app->expects($this->once())->method('notFound');
@@ -660,21 +675,13 @@ class CustomerControllerTest extends TestCase
 
     public function testDeleteIsLogicalAndRedirectsToTheList(): void
     {
-        $this->db->method('fetchAll')->willReturn([$this->existingCustomer()]);
+        $this->customers->method('findActive')->willReturn($this->existingCustomer());
         $this->post(['csrf_token' => $this->csrf->token()]);
 
-        // Suppression logique : un UPDATE de deleted_at (date ISO 8601), jamais un DELETE.
-        $this->db->expects($this->once())
-            ->method('update')
-            ->with(
-                'customers',
-                $this->callback(static function (array $data): bool {
-                    return array_keys($data) === ['deleted_at']
-                        && preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/', (string) $data['deleted_at']) === 1;
-                }),
-                'id = ? AND deleted_at IS NULL',
-                [4]
-            )
+        // Suppression logique par le modèle (voir CustomerModelTest : deleted_at est rempli, la ligne reste).
+        $this->customers->expects($this->once())
+            ->method('softDelete')
+            ->with(4)
             ->willReturnCallback(function (): int {
                 $this->assertTrue($this->inTransaction, 'la suppression doit être dans la transaction');
 
@@ -697,6 +704,33 @@ class CustomerControllerTest extends TestCase
         );
     }
 
+    public function testDeleteWritesTheNameOfThePersonWhoDeletedInTheJournal(): void
+    {
+        $this->auth->login(2, 'Gestionnaire Test', 'gestionnaire');
+        $this->customers->method('findActive')->willReturn($this->existingCustomer());
+        $this->customers->method('softDelete')->willReturn(1);
+        $this->post(['csrf_token' => $this->csrf->token()]);
+
+        $this->audit->expects($this->once())
+            ->method('record')
+            ->with('delete_soft', 2, 'customer', 4, 'Client « Association Fihavanana »');
+
+        $this->controller()->delete('4');
+    }
+
+    public function testDeleteOfACustomerAlreadyDeletedByAnotherPersonWritesNothingInTheJournal(): void
+    {
+        $this->customers->method('findActive')->willReturn($this->existingCustomer());
+        $this->post(['csrf_token' => $this->csrf->token()]);
+
+        // Aucune ligne changée : quelqu'un a supprimé ce client juste avant.
+        $this->customers->expects($this->once())->method('softDelete')->willReturn(0);
+        $this->audit->expects($this->never())->method('record');
+        $this->app->expects($this->once())->method('redirect')->with('/customers');
+
+        $this->controller()->delete('4');
+    }
+
     /**
      * @dataProvider badCsrfProvider
      *
@@ -705,11 +739,12 @@ class CustomerControllerTest extends TestCase
     public function testDeleteWithBadCsrfTokenIsRefused(array $data): void
     {
         $customer = $this->existingCustomer();
-        $this->db->method('fetchAll')->willReturn([$customer]);
+        $this->customers->method('findActive')->willReturn($customer);
         $this->csrf->token();
         $this->post($data);
 
-        $this->db->expects($this->never())->method('update');
+        $this->customers->expects($this->never())->method('softDelete');
+        $this->audit->expects($this->never())->method('record');
         $this->app->expects($this->never())->method('redirect');
         $this->app->expects($this->once())
             ->method('render')
@@ -728,10 +763,11 @@ class CustomerControllerTest extends TestCase
 
     public function testDeleteUnknownOrAlreadyDeletedCustomerIsNotFound(): void
     {
-        $this->db->method('fetchAll')->willReturn([]);
+        $this->customers->method('findActive')->willReturn(null);
         $this->post(['csrf_token' => $this->csrf->token()]);
 
-        $this->db->expects($this->never())->method('update');
+        $this->customers->expects($this->never())->method('softDelete');
+        $this->audit->expects($this->never())->method('record');
         $this->app->expects($this->never())->method('redirect');
         $this->app->expects($this->once())->method('notFound');
 
@@ -744,7 +780,7 @@ class CustomerControllerTest extends TestCase
 
     public function testPurgeDeletesTheRowForGoodWhenNoOrderUsesTheCustomer(): void
     {
-        $this->db->method('fetchAll')->willReturn([$this->existingCustomer()]);
+        $this->customers->method('findActive')->willReturn($this->existingCustomer());
         $this->db->expects($this->once())
             ->method('fetchField')
             ->with($this->stringContains('FROM orders WHERE customer_id = ?'), [4])
@@ -765,7 +801,7 @@ class CustomerControllerTest extends TestCase
             ->willReturnCallback(function (): void {
                 $this->assertTrue($this->inTransaction, 'la ligne de journal doit être dans la transaction');
             });
-        $this->db->expects($this->never())->method('update');
+        $this->customers->expects($this->never())->method('softDelete');
         $this->app->expects($this->once())->method('redirect')->with('/customers');
 
         $this->controller()->purge('4');
@@ -778,7 +814,7 @@ class CustomerControllerTest extends TestCase
 
     public function testPurgeIsBlockedWhileOrdersStillUseTheCustomer(): void
     {
-        $this->db->method('fetchAll')->willReturn([$this->existingCustomer()]);
+        $this->customers->method('findActive')->willReturn($this->existingCustomer());
         $this->db->method('fetchField')->willReturn('3');
         $this->audit->expects($this->never())->method('record');
         $this->post(['csrf_token' => $this->csrf->token()]);
@@ -802,7 +838,7 @@ class CustomerControllerTest extends TestCase
 
     public function testPurgeIsBlockedWhenTheDatabaseRefusesTheDelete(): void
     {
-        $this->db->method('fetchAll')->willReturn([$this->existingCustomer()]);
+        $this->customers->method('findActive')->willReturn($this->existingCustomer());
         $this->db->method('fetchField')->willReturn('0');
         $this->db->method('delete')->willThrowException(new PDOException('FOREIGN KEY constraint failed'));
         $this->audit->expects($this->never())->method('record');
@@ -823,7 +859,7 @@ class CustomerControllerTest extends TestCase
      */
     public function testPurgeWithBadCsrfTokenIsRefused(array $data): void
     {
-        $this->db->method('fetchAll')->willReturn([$this->existingCustomer()]);
+        $this->customers->method('findActive')->willReturn($this->existingCustomer());
         $this->csrf->token();
         $this->post($data);
 
@@ -838,7 +874,7 @@ class CustomerControllerTest extends TestCase
 
     public function testPurgeUnknownCustomerIsNotFound(): void
     {
-        $this->db->method('fetchAll')->willReturn([]);
+        $this->customers->method('findActive')->willReturn(null);
         $this->post(['csrf_token' => $this->csrf->token()]);
 
         $this->db->expects($this->never())->method('delete');
