@@ -143,6 +143,7 @@ Le menu en haut de chaque page s'adapte au profil et indique le profil courant. 
 | Commandes : changer le statut (marquer livrée, annuler) | boutons de `/orders/N` | | | ✔ | ✔ |
 | Tableau de bord (chiffre d'affaires, ventes) | `/dashboard` | | | ✔ | ✔ |
 | Comptes et rôles | `/accounts` | | | | ✔ |
+| Journal des actions sensibles (lecture seule) | `/admin/journal` | | | | ✔ |
 
 Un visiteur qui ouvre une page protégée est renvoyé vers la connexion ; une personne connectée sans le droit voit la page « Accès refusé ». Le nouveau rôle d'un compte s'applique à sa prochaine connexion.
 
@@ -161,6 +162,8 @@ Un visiteur qui ouvre une page protégée est renvoyé vers la connexion ; une p
 **Base créée avant l'historique.** Si votre base n'a pas la table `order_status_history`, lancez `php database/migrer-historique.php` : le script ajoute la table et une ligne « créée » pour chaque commande déjà présente, sans perdre de données, après une copie de sécurité dans `app/log/`. Pour une commande déjà livrée ou annulée, la date du changement n'a jamais été notée : elle n'est pas inventée, l'historique de cette commande commence à sa création. Si la table existe déjà, le script ne change rien. Si des commandes ont encore les anciens statuts, lancez d'abord `php database/migrer-statuts.php`.
 
 **Journal des actions sensibles.** La table `audit_log` note qui a fait quoi, sur quoi, et quand, pour : une connexion échouée (personne n'est connecté ; le compte visé est noté s'il existe), un changement de rôle, une suppression logique (aujourd'hui : un client). Une suppression définitive aura la même ligne (`delete_hard`). Le changement ou la suppression et sa ligne de journal s'écrivent dans la même transaction : si l'un échoue, l'autre n'est pas écrit non plus. Le journal ne contient jamais de mot de passe, de jeton ni de contenu de formulaire : l'adresse e-mail tapée à la connexion est notée seulement si elle a la forme d'une adresse, et le mot de passe n'est jamais noté. Une ligne du journal n'est jamais modifiée.
+
+**Écran du journal.** L'administrateur lit le journal sur `/admin/journal` (lien « Journal » du menu) : la ligne la plus récente en premier, 15 lignes par page, avec la date et l'heure dans le fuseau de l'application. On peut filtrer par action, par personne et par date (du… au…) ; les filtres se combinent et restent dans les liens de la pagination. Une date fausse ou un début après la fin donne un message, et la liste s'affiche sans filtre de date. Les autres profils voient la page « Accès refusé » (403), un visiteur est renvoyé vers la connexion. Cet écran est en lecture seule : on ne peut ni modifier ni effacer une ligne depuis le site.
 
 **Base créée avant le journal.** Si votre base n'a pas la table `audit_log`, lancez `php database/migrer-journal.php` : le script ajoute la table (vide : ce qui s'est passé avant n'a pas été noté) après une copie de sécurité dans `app/log/`. Si la table existe déjà, le script ne change rien.
 
