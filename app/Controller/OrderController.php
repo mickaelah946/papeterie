@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controller;
 
+use App\Model\Order;
 use App\Utils\Auth;
 use App\Utils\CsrfGuard;
 use App\Utils\Flash;
@@ -15,7 +16,6 @@ use App\Utils\Pagination;
 use App\Utils\Sorting;
 use flight\database\SimplePdo;
 use flight\Engine;
-use flight\util\Collection;
 
 /**
  * Commandes : liste, fiche, création, modification des lignes et changement de statut.
@@ -235,7 +235,7 @@ class OrderController
         // Le changement et sa ligne d'historique s'écrivent ensemble : tout est enregistré, ou rien.
         // L'ancien statut fait partie de la condition : si quelqu'un a changé la commande entre-temps, rien n'est écrit.
         $changed = $this->db->transaction(function (SimplePdo $db) use ($orderId, $from, $to, $user): bool {
-            if ($db->update('orders', ['status' => $to], 'id = ? AND status = ?', [$orderId, $from]) === 0) {
+            if ($this->orders($db)->changeStatus($orderId, $from, $to) === 0) {
                 return false;
             }
             $this->recordStatus($db, $orderId, $from, $to, $user['id']);
@@ -304,7 +304,7 @@ class OrderController
         $customerId = (int) $result['customer_id'];
         $lines = $result['lines'];
         $orderId = $this->db->transaction(function (SimplePdo $db) use ($customerId, $user, $lines): int {
-            $newId = (int) $db->insert('orders', [
+            $newId = $this->orders($db)->add([
                 'customer_id' => $customerId,
                 'user_id' => $user['id'],
                 'status' => OrderStatus::IN_PROGRESS,
@@ -426,7 +426,7 @@ class OrderController
         $saved = $this->db->transaction(function (SimplePdo $db) use ($orderId, $lines): bool {
             // Cette instruction prend le verrou d'écriture et vérifie le statut en même temps : si la commande vient
             // d'être livrée ou annulée par quelqu'un d'autre, aucune ligne n'est touchée.
-            if ($db->update('orders', ['status' => OrderStatus::IN_PROGRESS], 'id = ? AND status = ?', [$orderId, OrderStatus::IN_PROGRESS]) === 0) {
+            if (!$this->orders($db)->lockStatus($orderId, OrderStatus::IN_PROGRESS)) {
                 return false;
             }
 
@@ -447,7 +447,7 @@ class OrderController
         });
 
         if (!$saved) {
-            $this->renderLocked($orderId, (string) $this->db->fetchField('SELECT status FROM orders WHERE id = ?', [$orderId]));
+            $this->renderLocked($orderId, (string) $this->orders($this->db)->statusOf($orderId));
 
             return;
         }
@@ -471,23 +471,22 @@ class OrderController
      */
     private function loadOrder(int $id, array $user): ?array
     {
-        $rows = $this->db->fetchAll(
-            'SELECT o.id, o.status, o.created_at, o.customer_id, o.user_id,
-                    c.name AS customer_name, (c.deleted_at IS NOT NULL) AS customer_deleted,
-                    u.name AS user_name
-             FROM orders o
-             JOIN customers c ON c.id = o.customer_id
-             JOIN users u ON u.id = o.user_id
-             WHERE o.id = ?',
-            [$id]
-        );
-        $order = $rows[0] ?? null;
+        $order = $this->orders($this->db)->findWithDetails($id);
 
         if ($order === null || ($user['role'] === Auth::ROLE_USER && (int) $order['user_id'] !== $user['id'])) {
             return null;
         }
 
-        return $order instanceof Collection ? $order->getData() : $order;
+        return $order;
+    }
+
+    /**
+     * Le modèle des commandes. Méthode à part pour pouvoir donner un faux modèle dans les tests.
+     * Dans une transaction, on lui passe la connexion de la transaction ($db), pas $this->db.
+     */
+    protected function orders(SimplePdo $db): Order
+    {
+        return new Order($db);
     }
 
     /**
