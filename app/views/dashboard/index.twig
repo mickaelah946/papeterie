@@ -26,6 +26,19 @@
 {% endif %}
 
 <div class="kpis">
+    <section class="card tile">
+        <p class="tile__label">Commandes du jour</p>
+        <p class="tile__value" id="orders-today">{{ orders_today }}</p>
+        <p class="tile__note">Créées le {{ today|date_fr }}</p>
+    </section>
+    <section class="card tile">
+        <p class="tile__label">Commandes en attente</p>
+        <p class="tile__value" id="orders-pending">{{ orders_pending }}</p>
+        <p class="tile__note">Statut « En cours », toutes dates · <a href="{{ base_url }}orders?status=en_cours">Voir la liste</a></p>
+    </section>
+</div>
+
+<div class="kpis">
     <section class="card tile tile--hero">
         <p class="tile__label">Chiffre d'affaires</p>
         <p class="tile__value">{{ revenue|ar }} <span>Ar</span></p>

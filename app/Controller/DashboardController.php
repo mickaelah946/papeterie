@@ -8,6 +8,7 @@ use App\Utils\ChartBuilder;
 use App\Utils\Format;
 use App\Utils\OrderStatus;
 use DateTimeImmutable;
+use DateTimeZone;
 use flight\database\SimplePdo;
 use flight\Engine;
 
@@ -16,6 +17,9 @@ use flight\Engine;
  *
  * Tous les chiffres sont calculés par des requêtes SQL (SUM, COUNT, GROUP BY) sur la période choisie.
  * Une commande annulée n'entre ni dans le chiffre d'affaires ni dans les ventes, mais elle compte dans le nombre de commandes.
+ *
+ * Deux tuiles ne suivent pas la période : « Commandes du jour » (créées aujourd'hui) et « Commandes en attente »
+ * (statut « En cours », toutes dates), car ce sont les chiffres du moment.
  */
 class DashboardController
 {
@@ -75,6 +79,17 @@ class DashboardController
 
         $customersTotal = (int) $this->db->fetchField('SELECT COUNT(*) FROM customers WHERE deleted_at IS NULL');
 
+        // Les deux chiffres du moment, qui ne dépendent pas de la période choisie.
+        [$dayStart, $dayEnd] = $this->todayBounds($today);
+        $ordersToday = (int) $this->db->fetchField(
+            'SELECT COUNT(*) FROM orders WHERE created_at >= ? AND created_at < ?',
+            [$dayStart, $dayEnd]
+        );
+        $ordersPending = (int) $this->db->fetchField(
+            'SELECT COUNT(*) FROM orders WHERE status = ?',
+            [OrderStatus::IN_PROGRESS]
+        );
+
         $days = $this->days($from, $to, $start, $end);
 
         $bars = null;
@@ -95,6 +110,8 @@ class DashboardController
             'orders_total' => $ordersTotal,
             'statuses' => $statuses,
             'customers_total' => $customersTotal,
+            'orders_today' => $ordersToday,
+            'orders_pending' => $ordersPending,
             'bars' => $bars,
             'line' => $line,
             'days' => $days,
@@ -107,6 +124,22 @@ class DashboardController
     protected function today(): string
     {
         return date('Y-m-d');
+    }
+
+    /**
+     * Début du jour et début du lendemain, en heure UTC comme les dates stockées (« 2026-12-07T09:15:00Z »).
+     * Le jour est celui du fuseau de l'application : une commande passée à 01 h 00 à Madagascar (UTC+3)
+     * est de ce jour-là, même si elle est enregistrée à 22 h 00 UTC la veille.
+     *
+     * @return array{0: string, 1: string} début (inclus), fin (exclue)
+     */
+    private function todayBounds(string $today): array
+    {
+        $start = new DateTimeImmutable($today . ' 00:00:00', new DateTimeZone(date_default_timezone_get()));
+        $end = $start->modify('+1 day');
+        $utc = new DateTimeZone('UTC');
+
+        return [$start->setTimezone($utc)->format('Y-m-d\TH:i:s\Z'), $end->setTimezone($utc)->format('Y-m-d\TH:i:s\Z')];
     }
 
     /**
