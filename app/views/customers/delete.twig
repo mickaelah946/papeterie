@@ -5,6 +5,7 @@
 {% block page_class %} page--form{% endblock %}
 
 {% block body %}
+{% include 'partials/breadcrumb.twig' with {items: [{label: 'Clients', url: 'customers'}, {label: customer.name, url: 'customers/' ~ customer.id}, {label: 'Supprimer'}]} %}
 <div class="card card--auth">
     <h1 class="card__title--lg">Supprimer ce client ?</h1>
 
@@ -22,5 +23,15 @@
             <a href="{{ base_url }}customers/{{ customer.id }}" class="btn btn--secondary">Annuler</a>
         </div>
     </form>
+
+    {% if auth.role == 'administrateur' %}
+        <hr>
+        <h2>Suppression définitive</h2>
+        <p class="muted">Réservée à l'administrateur. Le client est effacé pour toujours de la base (impossible à annuler). Elle est refusée s'il est encore utilisé par des commandes.</p>
+        <form method="post" action="{{ base_url }}customers/{{ customer.id }}/purge">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" class="btn btn--danger-outline">Supprimer définitivement</button>
+        </form>
+    {% endif %}
 </div>
 {% endblock %}

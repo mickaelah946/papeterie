@@ -32,7 +32,12 @@
         <p class="tile__note">Commandes annulées exclues</p>
     </section>
     <section class="card tile">
-        <p class="tile__label">Commandes</p>
+        <p class="tile__label">Commandes du jour</p>
+        <p class="tile__value">{{ orders_today }}</p>
+        <p class="tile__note"><a href="{{ base_url }}orders?from={{ today }}&amp;to={{ today }}">Créées le {{ today|date_fr }}</a> (annulées comprises)</p>
+    </section>
+    <section class="card tile">
+        <p class="tile__label">Commandes de la période</p>
         <p class="tile__value">{{ orders_total }}</p>
         <p class="tile__note">{{ statuses.en_cours }} en cours · {{ statuses.livree }} livrée{{ statuses.livree > 1 ? 's' : '' }} · {{ statuses.annulee }} annulée{{ statuses.annulee > 1 ? 's' : '' }}</p>
     </section>

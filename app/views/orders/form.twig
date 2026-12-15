@@ -4,7 +4,9 @@
 
 {% block body %}
 {% if order %}
-    <p class="back-link"><a href="{{ base_url }}orders/{{ order.id }}">← Commande #{{ order.id }}</a></p>
+{% include 'partials/breadcrumb.twig' with {items: [{label: 'Commandes', url: 'orders'}, {label: 'Commande #' ~ order.id, url: 'orders/' ~ order.id}, {label: 'Modifier'}]} %}
+{% else %}
+{% include 'partials/breadcrumb.twig' with {items: [{label: 'Commandes', url: 'orders'}, {label: 'Nouvelle commande'}]} %}
 {% endif %}
 
 <div class="page-head">

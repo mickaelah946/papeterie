@@ -11,6 +11,7 @@ use App\Utils\Sorting;
 use flight\database\SimplePdo;
 use flight\Engine;
 use flight\util\Collection;
+use PDOException;
 
 /**
  * Produits : le catalogue et le détail sont visibles par tout le monde (visiteurs compris).
@@ -233,6 +234,119 @@ class ProductController
 
         $this->flash->set('Le produit « ' . $result['data']['name'] . ' » a été modifié.');
         $this->app->redirect('/products/' . $productId);
+    }
+
+    /**
+     * Page de confirmation : on ne supprime rien tant que la personne n'a pas confirmé.
+     *
+     * @param string|int $id
+     */
+    public function confirmDelete($id): void
+    {
+        $product = $this->findProduct($id);
+        if ($product === null) {
+            $this->app->notFound();
+            return;
+        }
+
+        $this->renderDelete($product);
+    }
+
+    /**
+     * Suppression logique : deleted_at est rempli, la ligne reste en base. Les commandes déjà passées gardent
+     * leurs lignes (et le prix unitaire de l'époque).
+     *
+     * @param string|int $id
+     */
+    public function delete($id): void
+    {
+        $product = $this->findProduct($id);
+        if ($product === null) {
+            $this->app->notFound();
+            return;
+        }
+
+        $input = $this->app->request()->data->getData();
+        if (!$this->csrf->isValid($input['csrf_token'] ?? null)) {
+            $this->renderDelete($product, 'Le formulaire a expiré. Veuillez confirmer à nouveau.', 403);
+
+            return;
+        }
+
+        $this->db->update(
+            'products',
+            ['deleted_at' => gmdate('Y-m-d\TH:i:s\Z')],
+            'id = ? AND deleted_at IS NULL',
+            [(int) $product['id']]
+        );
+
+        $this->flash->set('Le produit « ' . (string) $product['name'] . ' » a été supprimé.');
+        $this->app->redirect('/products');
+    }
+
+    /**
+     * Suppression définitive (administrateur seulement : route dans le groupe AdminMiddleware).
+     * Règle des données liées : bloquée tant qu'une ligne de commande utilise ce produit (la base refuse aussi,
+     * avec ON DELETE RESTRICT). Le produit reste alors seulement supprimé logiquement.
+     *
+     * @param string|int $id
+     */
+    public function purge($id): void
+    {
+        $product = $this->findProduct($id);
+        if ($product === null) {
+            $this->app->notFound();
+            return;
+        }
+
+        $input = $this->app->request()->data->getData();
+        if (!$this->csrf->isValid($input['csrf_token'] ?? null)) {
+            $this->renderDelete($product, 'Le formulaire a expiré. Veuillez confirmer à nouveau.', 403);
+
+            return;
+        }
+
+        $productId = (int) $product['id'];
+        $lines = (int) $this->db->fetchField('SELECT COUNT(*) FROM order_lines WHERE product_id = ?', [$productId]);
+        if ($lines > 0) {
+            $this->renderDelete($product, $this->blockedMessage($lines), 409);
+
+            return;
+        }
+
+        try {
+            $this->db->delete('products', 'id = ?', [$productId]);
+        } catch (PDOException $e) {
+            // Une commande a ajouté ce produit entre-temps : la clé étrangère (RESTRICT) refuse l'effacement.
+            $this->renderDelete($product, $this->blockedMessage(1), 409);
+
+            return;
+        }
+
+        $this->flash->set('Le produit « ' . (string) $product['name'] . ' » a été supprimé définitivement.');
+        $this->app->redirect('/products');
+    }
+
+    private function blockedMessage(int $lines): string
+    {
+        return 'Suppression définitive impossible : ' . $lines . ($lines > 1 ? ' lignes de commande utilisent' : ' ligne de commande utilise')
+            . ' encore ce produit. Il reste supprimé seulement du catalogue (suppression logique).';
+    }
+
+    /**
+     * @param Collection|array<string, mixed> $product
+     */
+    private function renderDelete($product, ?string $error = null, int $status = 200): void
+    {
+        if ($status !== 200) {
+            $this->app->response()->status($status);
+        }
+
+        $this->app->render('products/delete', [
+            'product' => $product,
+            'csrf_token' => $this->csrf->token(),
+            'error' => $error,
+        ]);
     }
 
     /**

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Controller;
 
-use App\Utils\AuditLog;
 use App\Utils\Auth;
 use App\Utils\CsrfGuard;
 use App\Utils\CustomerValidator;
@@ -14,6 +13,7 @@ use App\Utils\Sorting;
 use flight\database\SimplePdo;
 use flight\Engine;
 use flight\util\Collection;
+use PDOException;
 
 /**
  * Clients : liste (recherche, tri, pagination), détail, création, modification et suppression (étape 6).
@@ -53,20 +53,16 @@ class CustomerController
     /** @var Auth */
     private $auth;
 
-    /** @var AuditLog */
-    private $audit;
-
     /**
      * @param Engine $app
      */
-    public function __construct(Engine $app, SimplePdo $db, Flash $flash, CsrfGuard $csrf, Auth $auth, AuditLog $audit)
+    public function __construct(Engine $app, SimplePdo $db, Flash $flash, CsrfGuard $csrf, Auth $auth)
     {
         $this->app = $app;
         $this->db = $db;
         $this->flash = $flash;
         $this->csrf = $csrf;
         $this->auth = $auth;
-        $this->audit = $audit;
     }
 
     public function index(): void
@@ -287,30 +283,65 @@ class CustomerController
             return;
         }
 
-        // La suppression et sa ligne de journal s'écrivent ensemble. Si quelqu'un a supprimé ce client entre-temps
-        // (aucune ligne changée), il n'y a rien à noter.
-        $user = $this->auth->user();
-        $actorId = $user !== null ? $user['id'] : null;
-        $this->db->transaction(function (SimplePdo $db) use ($customer, $actorId): void {
-            $deleted = $db->update(
-                'customers',
-                ['deleted_at' => gmdate('Y-m-d\TH:i:s\Z')],
-                'id = ? AND deleted_at IS NULL',
-                [(int) $customer['id']]
-            );
-            if ($deleted > 0) {
-                $this->audit->record(
-                    AuditLog::DELETE_SOFT,
-                    $actorId,
-                    AuditLog::TARGET_CUSTOMER,
-                    (int) $customer['id'],
-                    'Client « ' . (string) $customer['name'] . ' »'
-                );
-            }
-        });
+        $this->db->update(
+            'customers',
+            ['deleted_at' => gmdate('Y-m-d\TH:i:s\Z')],
+            'id = ? AND deleted_at IS NULL',
+            [(int) $customer['id']]
+        );
 
         $this->flash->set('Le client « ' . (string) $customer['name'] . ' » a été supprimé.');
         $this->app->redirect('/customers');
+    }
+
+    /**
+     * Suppression définitive (administrateur seulement : route dans le groupe AdminMiddleware).
+     * La ligne est effacée pour toujours (DELETE). Règle des données liées : on bloque si une commande existe encore
+     * pour ce client (la base le refuse aussi avec ON DELETE RESTRICT). Le client reste alors seulement supprimé
+     * logiquement, et ses commandes gardent leur historique.
+     *
+     * @param string|int $id
+     */
+    public function purge($id): void
+    {
+        $customer = $this->findCustomer($id);
+        if ($customer === null) {
+            $this->app->notFound();
+            return;
+        }
+
+        $input = $this->app->request()->data->getData();
+        if (!$this->csrf->isValid($input['csrf_token'] ?? null)) {
+            $this->renderDelete($customer, 'Le formulaire a expiré. Veuillez confirmer à nouveau.', 403);
+
+            return;
+        }
+
+        $customerId = (int) $customer['id'];
+        $orders = (int) $this->db->fetchField('SELECT COUNT(*) FROM orders WHERE customer_id = ?', [$customerId]);
+        if ($orders > 0) {
+            $this->renderDelete($customer, $this->blockedMessage($orders), 409);
+
+            return;
+        }
+
+        try {
+            $this->db->delete('customers', 'id = ?', [$customerId]);
+        } catch (PDOException $e) {
+            // Une commande a été créée entre-temps : la clé étrangère (RESTRICT) refuse l'effacement.
+            $this->renderDelete($customer, $this->blockedMessage(1), 409);
+
+            return;
+        }
+
+        $this->flash->set('Le client « ' . (string) $customer['name'] . ' » a été supprimé définitivement.');
+        $this->app->redirect('/customers');
+    }
+
+    private function blockedMessage(int $orders): string
+    {
+        return 'Suppression définitive impossible : ' . $orders . ($orders > 1 ? ' commandes utilisent' : ' commande utilise')
+            . ' encore ce client. Il reste supprimé seulement de la liste (suppression logique).';
     }
 
     /**

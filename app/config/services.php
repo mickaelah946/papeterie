@@ -92,11 +92,9 @@ $twig->addGlobal('base_url', $config->baseUrl());
 $requestPath = parse_url($app->request()->url, PHP_URL_PATH);
 $twig->addGlobal('current_path', is_string($requestPath) && $requestPath !== '' ? $requestPath : '/');
 
-// Filtres d'affichage : {{ total|ar }} (131 000), {{ date|date_fr }} (07/12/2026), {{ date|datetime_fr }} (07/12/2026 12:15),
-// {{ status|status_label }}.
+// Filtres d'affichage : {{ total|ar }} (131 000), {{ date|date_fr }} (07/12/2026), {{ status|status_label }}.
 $twig->addFilter(new TwigFilter('ar', [Format::class, 'money']));
 $twig->addFilter(new TwigFilter('date_fr', [Format::class, 'dateFr']));
-$twig->addFilter(new TwigFilter('datetime_fr', [Format::class, 'dateTimeFr']));
 $twig->addFilter(new TwigFilter('status_label', [Format::class, 'statusLabel']));
 
 // Map Flight render → Twig (single documented view path)
@@ -118,6 +116,25 @@ $app->map('notFound', function () use ($app, $twig) {
 $app->map('forbidden', function () use ($app, $twig) {
     $app->halt(403, $twig->render('errors/403.twig'));
 });
+
+// Page 500 : en production, une erreur inattendue affiche un message simple, sans aucun détail technique
+// (pas de fichier, de ligne ni de requête SQL). Le détail complet est écrit dans app/log (journal de Tracy).
+// En mode debug, on garde la page de Tracy pour que le développeur voie l'erreur.
+if (!$config->isDebug()) {
+    $app->map('error', function (Throwable $exception) use ($app, $twig) {
+        Debugger::log($exception, Debugger::EXCEPTION);
+
+        try {
+            $html = $twig->render('errors/500.twig');
+        } catch (Throwable $renderError) {
+            // Même la page d'erreur a échoué : texte brut, toujours sans détail technique.
+            $html = '<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8"><title>Erreur</title></head>'
+                . '<body><h1>Un problème est survenu</h1><p>Réessayez dans un instant.</p></body></html>';
+        }
+
+        $app->halt(500, $html);
+    });
+}
 
 // ---------------------------------------------------------------------------
 // Session (flightphp/session)

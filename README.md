@@ -143,7 +143,6 @@ Le menu en haut de chaque page s'adapte au profil et indique le profil courant. 
 | Commandes : changer le statut (marquer livrée, annuler) | boutons de `/orders/N` | | | ✔ | ✔ |
 | Tableau de bord (chiffre d'affaires, ventes) | `/dashboard` | | | ✔ | ✔ |
 | Comptes et rôles | `/accounts` | | | | ✔ |
-| Journal des actions sensibles (lecture seule) | `/admin/journal` | | | | ✔ |
 
 Un visiteur qui ouvre une page protégée est renvoyé vers la connexion ; une personne connectée sans le droit voit la page « Accès refusé ». Le nouveau rôle d'un compte s'applique à sa prochaine connexion.
 
@@ -156,16 +155,6 @@ Un visiteur qui ouvre une page protégée est renvoyé vers la connexion ; une p
 | En cours | Livrée, Annulée |
 | Livrée | aucun |
 | Annulée | aucun |
-
-**Historique des statuts.** Chaque commande garde la trace de ses statuts dans la table `order_status_history` : une ligne à la création (« Commande créée par … »), puis une ligne à chaque changement (ancien statut, nouveau statut, personne, date et heure). Le changement de statut et sa ligne d'historique s'écrivent dans la même transaction : si l'un échoue, l'autre n'est pas écrit non plus. La fiche de la commande affiche l'historique, du plus ancien au plus récent. La base garde l'heure UTC ; la page l'affiche dans le fuseau de l'application (`APP_TIMEZONE` dans `.env`, UTC par défaut). Une ligne d'historique n'est jamais modifiée : elle disparaît seulement avec sa commande.
-
-**Base créée avant l'historique.** Si votre base n'a pas la table `order_status_history`, lancez `php database/migrer-historique.php` : le script ajoute la table et une ligne « créée » pour chaque commande déjà présente, sans perdre de données, après une copie de sécurité dans `app/log/`. Pour une commande déjà livrée ou annulée, la date du changement n'a jamais été notée : elle n'est pas inventée, l'historique de cette commande commence à sa création. Si la table existe déjà, le script ne change rien. Si des commandes ont encore les anciens statuts, lancez d'abord `php database/migrer-statuts.php`.
-
-**Journal des actions sensibles.** La table `audit_log` note qui a fait quoi, sur quoi, et quand, pour : une connexion échouée (personne n'est connecté ; le compte visé est noté s'il existe), un changement de rôle, une suppression logique (aujourd'hui : un client). Une suppression définitive aura la même ligne (`delete_hard`). Le changement ou la suppression et sa ligne de journal s'écrivent dans la même transaction : si l'un échoue, l'autre n'est pas écrit non plus. Le journal ne contient jamais de mot de passe, de jeton ni de contenu de formulaire : l'adresse e-mail tapée à la connexion est notée seulement si elle a la forme d'une adresse, et le mot de passe n'est jamais noté. Une ligne du journal n'est jamais modifiée.
-
-**Écran du journal.** L'administrateur lit le journal sur `/admin/journal` (lien « Journal » du menu) : la ligne la plus récente en premier, 15 lignes par page, avec la date et l'heure dans le fuseau de l'application. On peut filtrer par action, par personne et par date (du… au…) ; les filtres se combinent et restent dans les liens de la pagination. Une date fausse ou un début après la fin donne un message, et la liste s'affiche sans filtre de date. Les autres profils voient la page « Accès refusé » (403), un visiteur est renvoyé vers la connexion. Cet écran est en lecture seule : on ne peut ni modifier ni effacer une ligne depuis le site.
-
-**Base créée avant le journal.** Si votre base n'a pas la table `audit_log`, lancez `php database/migrer-journal.php` : le script ajoute la table (vide : ce qui s'est passé avant n'a pas été noté) après une copie de sécurité dans `app/log/`. Si la table existe déjà, le script ne change rien.
 
 **Base créée avec les anciens statuts.** Si votre base a des commandes « Brouillon » ou « Validée » (version à quatre statuts), lancez `php database/migrer-statuts.php` : la base passe à trois statuts sans perdre de données (ces commandes deviennent « En cours »), après une copie de sécurité dans `app/log/`. Si la base a déjà trois statuts, le script ne change rien. `php database/init.php` repart de zéro, mais efface les données.
 
@@ -205,14 +194,14 @@ Le tri, la recherche et le filtre se choisissent dans l'adresse (`?clé=valeur`)
 | `app/Controller/` | Les contrôleurs : reçoivent la requête et préparent la réponse |
 | `app/Model/` | Les modèles : accès aux tables |
 | `app/Middleware/` | Les vérifications avant une route (en-têtes de sécurité, droits) |
-| `app/Utils/` | Classes d'aide : session et connexion (`Auth`), journal des actions sensibles (`AuditLog`), validation des formulaires, graphiques (`ChartBuilder`), mise en forme (`Format`), tri des listes (`Sorting`) |
+| `app/Utils/` | Classes d'aide : session et connexion (`Auth`), validation des formulaires, graphiques (`ChartBuilder`), mise en forme (`Format`), tri des listes (`Sorting`) |
 | `app/views/` | Les pages HTML (Twig) |
 | `public/css/app.css`, `public/js/app.js`, `public/fonts/` | Feuille de style, comportements du navigateur (lignes de commande, bouton « Envoi en cours », recherche avec délai), polices hébergées ici |
-| `database/` | `schema.sql`, `seed.sql`, `init.php` : création de la base ; `migrer-statuts.php`, `migrer-historique.php`, `migrer-journal.php` : mise à jour d'une base existante sans perdre de données |
+| `database/` | `schema.sql`, `seed.sql`, `init.php` : création de la base |
 | `docs/` | Modèle de données, règles de validation des formulaires, maquettes des écrans (`docs/maquettes/`), répartition du binôme, suivi d'avancement |
 | `tests/` | Tests PHPUnit |
 
-Le schéma de la base est expliqué dans [docs/modele-donnees.md](docs/modele-donnees.md). Les règles de validation de chaque formulaire (champs, limites, messages d'erreur) sont dans [docs/regles-validation.md](docs/regles-validation.md) ; un test automatique vérifie que ce document reste exact quand le code change.
+Le schéma de la base est expliqué dans [docs/modele-donnees.md](docs/modele-donnees.md). La règle de suppression et des données liées est dans [docs/regles-donnees-liees.md](docs/regles-donnees-liees.md). Les règles de validation de chaque formulaire (champs, limites, messages d'erreur) sont dans [docs/regles-validation.md](docs/regles-validation.md) ; un test automatique vérifie que ce document reste exact quand le code change.
 
 ## Tests et contrôle du code
 

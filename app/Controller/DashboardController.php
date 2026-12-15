@@ -16,6 +16,7 @@ use flight\Engine;
  *
  * Tous les chiffres sont calculés par des requêtes SQL (SUM, COUNT, GROUP BY) sur la période choisie.
  * Une commande annulée n'entre ni dans le chiffre d'affaires ni dans les ventes, mais elle compte dans le nombre de commandes.
+ * « Commandes du jour » ne dépend pas de la période : c'est le nombre de commandes créées aujourd'hui.
  */
 class DashboardController
 {
@@ -73,6 +74,13 @@ class DashboardController
             [$start, $end]
         );
 
+        // « Commandes du jour » : commandes créées aujourd'hui, quelle que soit la période choisie (toutes les listes la retrouvent
+        // avec les filtres Du = Au = aujourd'hui). Les commandes annulées comptent, comme dans le nombre de commandes.
+        $ordersToday = (int) $this->db->fetchField(
+            'SELECT COUNT(*) FROM orders WHERE created_at BETWEEN ? AND ?',
+            [$today . 'T00:00:00Z', $today . 'T23:59:59Z']
+        );
+
         $customersTotal = (int) $this->db->fetchField('SELECT COUNT(*) FROM customers WHERE deleted_at IS NULL');
 
         $days = $this->days($from, $to, $start, $end);
@@ -93,6 +101,7 @@ class DashboardController
             'error' => $error,
             'revenue' => $revenue,
             'orders_total' => $ordersTotal,
+            'orders_today' => $ordersToday,
             'statuses' => $statuses,
             'customers_total' => $customersTotal,
             'bars' => $bars,

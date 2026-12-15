@@ -12,6 +12,7 @@ use flight\Engine;
 use flight\net\Request;
 use flight\net\Response;
 use flight\util\Collection;
+use PDOException;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\ArraySession;
@@ -42,7 +43,7 @@ class ProductControllerTest extends TestCase
 
         $this->db = $this->getMockBuilder(SimplePdo::class)
             ->disableOriginalConstructor()
-            ->onlyMethods(['fetchAll', 'insert', 'update'])
+            ->onlyMethods(['fetchAll', 'fetchField', 'insert', 'update', 'delete'])
             ->getMock();
 
         $this->session = new ArraySession();
@@ -573,5 +574,163 @@ class ProductControllerTest extends TestCase
         $this->app->expects($this->once())->method('notFound');
 
         $this->controller()->update('9999');
+    }
+
+    // ------------------------------------------------------------------
+    // Suppression logique et suppression définitive
+    // ------------------------------------------------------------------
+
+    public function testConfirmDeleteAsksConfirmationAndDeletesNothing(): void
+    {
+        $product = $this->existingProduct();
+        $this->db->method('fetchAll')->willReturn([$product]);
+
+        $this->db->expects($this->never())->method('update');
+        $this->db->expects($this->never())->method('delete');
+        $this->app->expects($this->once())
+            ->method('render')
+            ->with('products/delete', ['product' => $product, 'csrf_token' => $this->csrf->token(), 'error' => null]);
+
+        $this->controller()->confirmDelete('4');
+    }
+
+    public function testConfirmDeleteUnknownProductIsNotFound(): void
+    {
+        $this->db->method('fetchAll')->willReturn([]);
+
+        $this->app->expects($this->never())->method('render');
+        $this->app->expects($this->once())->method('notFound');
+
+        $this->controller()->confirmDelete('9999');
+    }
+
+    public function testDeleteIsLogicalAndRedirectsToTheCatalog(): void
+    {
+        $this->db->method('fetchAll')->willReturn([$this->existingProduct()]);
+        $this->post(['csrf_token' => $this->csrf->token()]);
+
+        $this->db->expects($this->never())->method('delete');
+        $this->db->expects($this->once())
+            ->method('update')
+            ->with(
+                'products',
+                $this->callback(static function (array $data): bool {
+                    return array_keys($data) === ['deleted_at']
+                        && preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/', (string) $data['deleted_at']) === 1;
+                }),
+                'id = ? AND deleted_at IS NULL',
+                [4]
+            )
+            ->willReturn(1);
+        $this->app->expects($this->once())->method('redirect')->with('/products');
+
+        $this->controller()->delete('4');
+
+        $this->assertSame('Le produit « Stylo bleu » a été supprimé.', $this->session->get('flash_success'));
+    }
+
+    public function testDeleteWithBadCsrfTokenIsRefused(): void
+    {
+        $this->db->method('fetchAll')->willReturn([$this->existingProduct()]);
+        $this->csrf->token();
+        $this->post(['csrf_token' => 'faux']);
+
+        $this->db->expects($this->never())->method('update');
+        $this->app->expects($this->never())->method('redirect');
+        $this->app->expects($this->once())->method('render')->with('products/delete', $this->anything());
+
+        $this->controller()->delete('4');
+
+        $this->assertSame(403, $this->response->status());
+    }
+
+    public function testDeleteUnknownProductIsNotFound(): void
+    {
+        $this->db->method('fetchAll')->willReturn([]);
+        $this->post(['csrf_token' => $this->csrf->token()]);
+
+        $this->db->expects($this->never())->method('update');
+        $this->app->expects($this->once())->method('notFound');
+
+        $this->controller()->delete('9999');
+    }
+
+    public function testPurgeDeletesTheRowForGoodWhenNoOrderLineUsesTheProduct(): void
+    {
+        $this->db->method('fetchAll')->willReturn([$this->existingProduct()]);
+        $this->db->expects($this->once())
+            ->method('fetchField')
+            ->with($this->stringContains('FROM order_lines WHERE product_id = ?'), [4])
+            ->willReturn('0');
+        $this->post(['csrf_token' => $this->csrf->token()]);
+
+        $this->db->expects($this->once())->method('delete')->with('products', 'id = ?', [4]);
+        $this->app->expects($this->once())->method('redirect')->with('/products');
+
+        $this->controller()->purge('4');
+
+        $this->assertSame('Le produit « Stylo bleu » a été supprimé définitivement.', $this->session->get('flash_success'));
+    }
+
+    public function testPurgeIsBlockedWhileOrderLinesStillUseTheProduct(): void
+    {
+        $this->db->method('fetchAll')->willReturn([$this->existingProduct()]);
+        $this->db->method('fetchField')->willReturn('1');
+        $this->post(['csrf_token' => $this->csrf->token()]);
+
+        $this->db->expects($this->never())->method('delete');
+        $this->app->expects($this->never())->method('redirect');
+        $this->app->expects($this->once())
+            ->method('render')
+            ->with(
+                'products/delete',
+                $this->callback(static function (array $page): bool {
+                    return is_string($page['error']) && strpos($page['error'], '1 ligne de commande utilise') !== false;
+                })
+            );
+
+        $this->controller()->purge('4');
+
+        $this->assertSame(409, $this->response->status());
+    }
+
+    public function testPurgeIsBlockedWhenTheDatabaseRefusesTheDelete(): void
+    {
+        $this->db->method('fetchAll')->willReturn([$this->existingProduct()]);
+        $this->db->method('fetchField')->willReturn('0');
+        $this->db->method('delete')->willThrowException(new PDOException('FOREIGN KEY constraint failed'));
+        $this->post(['csrf_token' => $this->csrf->token()]);
+
+        $this->app->expects($this->never())->method('redirect');
+        $this->app->expects($this->once())->method('render')->with('products/delete', $this->anything());
+
+        $this->controller()->purge('4');
+
+        $this->assertSame(409, $this->response->status());
+    }
+
+    public function testPurgeWithBadCsrfTokenIsRefused(): void
+    {
+        $this->db->method('fetchAll')->willReturn([$this->existingProduct()]);
+        $this->csrf->token();
+        $this->post([]);
+
+        $this->db->expects($this->never())->method('delete');
+        $this->app->expects($this->once())->method('render')->with('products/delete', $this->anything());
+
+        $this->controller()->purge('4');
+
+        $this->assertSame(403, $this->response->status());
+    }
+
+    public function testPurgeUnknownProductIsNotFound(): void
+    {
+        $this->db->method('fetchAll')->willReturn([]);
+        $this->post(['csrf_token' => $this->csrf->token()]);
+
+        $this->db->expects($this->never())->method('delete');
+        $this->app->expects($this->once())->method('notFound');
+
+        $this->controller()->purge('9999');
     }
 }

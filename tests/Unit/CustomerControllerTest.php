@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Tests\Unit;
 
 use App\Controller\CustomerController;
-use App\Utils\AuditLog;
 use App\Utils\Auth;
 use App\Utils\CsrfGuard;
 use App\Utils\Flash;
@@ -14,6 +13,7 @@ use flight\Engine;
 use flight\net\Request;
 use flight\net\Response;
 use flight\util\Collection;
+use PDOException;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\ArraySession;
@@ -38,12 +38,6 @@ class CustomerControllerTest extends TestCase
     /** @var Response */
     private $response;
 
-    /** @var AuditLog&MockObject */
-    private $audit;
-
-    /** @var bool vrai pendant qu'une transaction est ouverte (voir setUp) */
-    private $inTransaction = false;
-
     protected function setUp(): void
     {
         // render / request / response / redirect / notFound sont des méthodes « magiques » d'Engine.
@@ -54,18 +48,8 @@ class CustomerControllerTest extends TestCase
 
         $this->db = $this->getMockBuilder(SimplePdo::class)
             ->disableOriginalConstructor()
-            ->onlyMethods(['insert', 'update', 'fetchAll', 'fetchField', 'transaction'])
+            ->onlyMethods(['insert', 'update', 'fetchAll', 'fetchField', 'delete'])
             ->getMock();
-        // transaction() exécute la fonction reçue, et on note qu'elle tourne « dans une transaction ».
-        $this->db->method('transaction')->willReturnCallback(function (callable $callback) {
-            $this->inTransaction = true;
-            try {
-                return $callback($this->db);
-            } finally {
-                $this->inTransaction = false;
-            }
-        });
-        $this->audit = $this->createMock(AuditLog::class);
 
         $this->session = new ArraySession();
         $this->csrf = new CsrfGuard($this->session);
@@ -76,7 +60,7 @@ class CustomerControllerTest extends TestCase
 
     private function controller(): CustomerController
     {
-        return new CustomerController($this->app, $this->db, new Flash($this->session), $this->csrf, $this->auth, $this->audit);
+        return new CustomerController($this->app, $this->db, new Flash($this->session), $this->csrf, $this->auth);
     }
 
     /**
@@ -674,17 +658,7 @@ class CustomerControllerTest extends TestCase
                 'id = ? AND deleted_at IS NULL',
                 [4]
             )
-            ->willReturnCallback(function (): int {
-                $this->assertTrue($this->inTransaction, 'la suppression doit être dans la transaction');
-
-                return 1;
-            });
-        $this->audit->expects($this->once())
-            ->method('record')
-            ->with('delete_soft', null, 'customer', 4, 'Client « Association Fihavanana »')
-            ->willReturnCallback(function (): void {
-                $this->assertTrue($this->inTransaction, 'la ligne de journal doit être dans la transaction');
-            });
+            ->willReturn(1);
         $this->app->expects($this->never())->method('render');
         $this->app->expects($this->once())->method('redirect')->with('/customers');
 
@@ -694,33 +668,6 @@ class CustomerControllerTest extends TestCase
             'Le client « Association Fihavanana » a été supprimé.',
             $this->session->get('flash_success')
         );
-    }
-
-    public function testDeleteWritesTheNameOfThePersonWhoDeletedInTheJournal(): void
-    {
-        $this->auth->login(2, 'Gestionnaire Test', 'gestionnaire');
-        $this->db->method('fetchAll')->willReturn([$this->existingCustomer()]);
-        $this->db->method('update')->willReturn(1);
-        $this->post(['csrf_token' => $this->csrf->token()]);
-
-        $this->audit->expects($this->once())
-            ->method('record')
-            ->with('delete_soft', 2, 'customer', 4, 'Client « Association Fihavanana »');
-
-        $this->controller()->delete('4');
-    }
-
-    public function testDeleteOfACustomerAlreadyDeletedByAnotherPersonWritesNothingInTheJournal(): void
-    {
-        $this->db->method('fetchAll')->willReturn([$this->existingCustomer()]);
-        $this->post(['csrf_token' => $this->csrf->token()]);
-
-        // Aucune ligne changée : quelqu'un a supprimé ce client juste avant.
-        $this->db->expects($this->once())->method('update')->willReturn(0);
-        $this->audit->expects($this->never())->method('record');
-        $this->app->expects($this->once())->method('redirect')->with('/customers');
-
-        $this->controller()->delete('4');
     }
 
     /**
@@ -736,7 +683,6 @@ class CustomerControllerTest extends TestCase
         $this->post($data);
 
         $this->db->expects($this->never())->method('update');
-        $this->audit->expects($this->never())->method('record');
         $this->app->expects($this->never())->method('redirect');
         $this->app->expects($this->once())
             ->method('render')
@@ -759,10 +705,103 @@ class CustomerControllerTest extends TestCase
         $this->post(['csrf_token' => $this->csrf->token()]);
 
         $this->db->expects($this->never())->method('update');
-        $this->audit->expects($this->never())->method('record');
         $this->app->expects($this->never())->method('redirect');
         $this->app->expects($this->once())->method('notFound');
 
         $this->controller()->delete('9999');
+    }
+
+    // ------------------------------------------------------------------
+    // Suppression définitive (administrateur seulement, route protégée par AdminMiddleware)
+    // ------------------------------------------------------------------
+
+    public function testPurgeDeletesTheRowForGoodWhenNoOrderUsesTheCustomer(): void
+    {
+        $this->db->method('fetchAll')->willReturn([$this->existingCustomer()]);
+        $this->db->expects($this->once())
+            ->method('fetchField')
+            ->with($this->stringContains('FROM orders WHERE customer_id = ?'), [4])
+            ->willReturn('0');
+        $this->post(['csrf_token' => $this->csrf->token()]);
+
+        $this->db->expects($this->once())->method('delete')->with('customers', 'id = ?', [4]);
+        $this->db->expects($this->never())->method('update');
+        $this->app->expects($this->once())->method('redirect')->with('/customers');
+
+        $this->controller()->purge('4');
+
+        $this->assertSame(
+            'Le client « Association Fihavanana » a été supprimé définitivement.',
+            $this->session->get('flash_success')
+        );
+    }
+
+    public function testPurgeIsBlockedWhileOrdersStillUseTheCustomer(): void
+    {
+        $this->db->method('fetchAll')->willReturn([$this->existingCustomer()]);
+        $this->db->method('fetchField')->willReturn('3');
+        $this->post(['csrf_token' => $this->csrf->token()]);
+
+        $this->db->expects($this->never())->method('delete');
+        $this->app->expects($this->never())->method('redirect');
+        $this->app->expects($this->once())
+            ->method('render')
+            ->with(
+                'customers/delete',
+                $this->callback(static function (array $page): bool {
+                    return is_string($page['error']) && strpos($page['error'], '3 commandes utilisent') !== false;
+                })
+            );
+
+        $this->controller()->purge('4');
+
+        $this->assertSame(409, $this->response->status());
+        $this->assertNull($this->session->get('flash_success'));
+    }
+
+    public function testPurgeIsBlockedWhenTheDatabaseRefusesTheDelete(): void
+    {
+        $this->db->method('fetchAll')->willReturn([$this->existingCustomer()]);
+        $this->db->method('fetchField')->willReturn('0');
+        $this->db->method('delete')->willThrowException(new PDOException('FOREIGN KEY constraint failed'));
+        $this->post(['csrf_token' => $this->csrf->token()]);
+
+        $this->app->expects($this->never())->method('redirect');
+        $this->app->expects($this->once())->method('render')->with('customers/delete', $this->anything());
+
+        $this->controller()->purge('4');
+
+        $this->assertSame(409, $this->response->status());
+    }
+
+    /**
+     * @dataProvider badCsrfProvider
+     *
+     * @param array<string, mixed> $data
+     */
+    public function testPurgeWithBadCsrfTokenIsRefused(array $data): void
+    {
+        $this->db->method('fetchAll')->willReturn([$this->existingCustomer()]);
+        $this->csrf->token();
+        $this->post($data);
+
+        $this->db->expects($this->never())->method('delete');
+        $this->app->expects($this->never())->method('redirect');
+        $this->app->expects($this->once())->method('render')->with('customers/delete', $this->anything());
+
+        $this->controller()->purge('4');
+
+        $this->assertSame(403, $this->response->status());
+    }
+
+    public function testPurgeUnknownCustomerIsNotFound(): void
+    {
+        $this->db->method('fetchAll')->willReturn([]);
+        $this->post(['csrf_token' => $this->csrf->token()]);
+
+        $this->db->expects($this->never())->method('delete');
+        $this->app->expects($this->once())->method('notFound');
+
+        $this->controller()->purge('9999');
     }
 }

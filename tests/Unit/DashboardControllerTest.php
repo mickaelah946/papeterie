@@ -80,6 +80,10 @@ class DashboardControllerTest extends TestCase
             ];
         });
         $this->db->method('fetchField')->willReturnCallback(static function (string $sql): string {
+            if (strpos($sql, 'FROM orders') !== false) {
+                return '2';
+            }
+
             return strpos($sql, 'order_lines') !== false ? '131000' : '4';
         });
     }
@@ -104,6 +108,51 @@ class DashboardControllerTest extends TestCase
             );
 
         $this->controller()->index();
+    }
+
+    public function testOrdersTodayCountsOnlyTheCurrentDayWhateverThePeriod(): void
+    {
+        $this->get(['from' => '2026-11-01', 'to' => '2026-11-30']);
+        $this->stubSeedData();
+
+        $this->app->expects($this->once())
+            ->method('render')
+            ->with(
+                'dashboard/index',
+                $this->callback(static function (array $data): bool {
+                    return $data['orders_today'] === 2 && $data['from'] === '2026-11-01';
+                })
+            );
+
+        $this->controller()->index();
+    }
+
+    public function testOrdersTodayIsCountedBetweenMidnightAndTheEndOfToday(): void
+    {
+        $this->get();
+
+        $seen = [];
+        $db = $this->getMockBuilder(SimplePdo::class)
+            ->disableOriginalConstructor()
+            ->onlyMethods(['fetchAll', 'fetchField'])
+            ->getMock();
+        $db->method('fetchAll')->willReturn([]);
+        $db->method('fetchField')->willReturnCallback(static function (string $sql, array $params = []) use (&$seen): string {
+            if (strpos($sql, 'FROM orders') !== false) {
+                $seen = $params;
+            }
+
+            return '0';
+        });
+        $controller = new class ($this->app, $db) extends DashboardController {
+            protected function today(): string
+            {
+                return '2026-12-07';
+            }
+        };
+        $controller->index();
+
+        $this->assertSame(['2026-12-07T00:00:00Z', '2026-12-07T23:59:59Z'], $seen);
     }
 
     public function testFiguresComeFromTheDatabase(): void
