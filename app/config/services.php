@@ -18,6 +18,7 @@ use App\Utils\Auth;
 use App\Utils\Config;
 use App\Utils\CsrfGuard;
 use App\Utils\DatabaseFactory;
+use App\Utils\EmailStatus;
 use App\Utils\Flash;
 use App\Utils\Format;
 use Dice\Dice;
@@ -175,6 +176,13 @@ $twig->addGlobal('auth', $auth);
 $twig->addGlobal('flash', $flash);
 $twig->addGlobal('csrf', $csrf);
 
+// L'adresse e-mail de la personne connectée est-elle vérifiée ? Sert au bandeau « Vérifiez votre adresse » et au garde des commandes.
+$emailStatus = null;
+if ($db instanceof SimplePdo) {
+    $emailStatus = new EmailStatus($auth, $db);
+    $twig->addGlobal('email_status', $emailStatus);
+}
+
 // ---------------------------------------------------------------------------
 // Dice + Engine substitutions (required — see Flight DI docs)
 // ---------------------------------------------------------------------------
@@ -193,6 +201,9 @@ $substitutions = [
 
 if ($db instanceof SimplePdo) {
     $substitutions[SimplePdo::class] = $db;
+}
+if ($emailStatus !== null) {
+    $substitutions[EmailStatus::class] = $emailStatus;
 }
 
 $container = $container->addRule('*', [

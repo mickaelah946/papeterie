@@ -6,23 +6,29 @@ namespace App\Controller;
 
 use App\Utils\Auth;
 use App\Utils\CsrfGuard;
+use App\Utils\EmailVerifier;
 use App\Utils\Flash;
 use App\Utils\ProfileValidator;
 use flight\database\SimplePdo;
 use flight\Engine;
 use flight\util\Collection;
-use PDOException;
+use RuntimeException;
 
 /**
  * Profil de la personne connectée : changer son nom, son e-mail et son mot de passe (étape 7).
  *
  * Le rôle n'est JAMAIS lu dans la requête : seuls `name`, `email` et les mots de passe sont pris,
- * et la requête SQL ne met à jour que ces colonnes. Le rôle ne change que par la page « Comptes » (administrateur).
+ * et la requête SQL ne met à jour que `name` et `password_hash`. Le rôle ne change que par la page « Comptes » (administrateur).
+ *
+ * Changer d'adresse e-mail n'écrit PAS `users.email` : un lien de confirmation est envoyé à la NOUVELLE adresse (EmailVerifier) et
+ * l'ancienne reste utilisée jusqu'à ce que la personne ouvre le lien (voir EmailVerificationController::confirm). Ainsi une faute
+ * de frappe ou l'adresse d'un tiers ne remplace jamais une adresse qui fonctionne.
  */
 class ProfileController
 {
     private const EXPIRED_FORM = 'Le formulaire a expiré. Veuillez le renvoyer.';
     private const EMAIL_TAKEN = 'Cette adresse e-mail est déjà utilisée.';
+    public const MAIL_FAILED = 'Le lien de confirmation n\'a pas pu être envoyé à la nouvelle adresse. Réessayez dans un moment.';
 
     /** @var Engine */
     private $app;
@@ -39,13 +45,20 @@ class ProfileController
     /** @var CsrfGuard */
     private $csrf;
 
-    public function __construct(Engine $app, SimplePdo $db, Auth $auth, Flash $flash, CsrfGuard $csrf)
+    /** @var EmailVerifier */
+    private $verifier;
+
+    /** @var string|null La nouvelle adresse en attente de confirmation (relue avec le compte), pour l'afficher. */
+    private $pendingEmail;
+
+    public function __construct(Engine $app, SimplePdo $db, Auth $auth, Flash $flash, CsrfGuard $csrf, EmailVerifier $verifier)
     {
         $this->app = $app;
         $this->db = $db;
         $this->auth = $auth;
         $this->flash = $flash;
         $this->csrf = $csrf;
+        $this->verifier = $verifier;
     }
 
     /**
@@ -62,7 +75,9 @@ class ProfileController
     }
 
     /**
-     * Change le nom et l'e-mail. Le rôle envoyé dans la requête, s'il y en a un, est ignoré.
+     * Change le nom, et demande le changement d'e-mail. Le rôle envoyé dans la requête, s'il y en a un, est ignoré.
+     *
+     * Le nom change tout de suite. Une nouvelle adresse reçoit un lien de confirmation ; tant qu'il n'est pas ouvert, l'adresse du compte ne change pas.
      */
     public function update(): void
     {
@@ -90,23 +105,36 @@ class ProfileController
             return;
         }
 
-        try {
-            // Liste blanche : seules ces deux colonnes peuvent changer.
-            $this->db->update(
-                'users',
-                ['name' => $result['data']['name'], 'email' => $result['data']['email']],
-                'id = ?',
-                [(int) $account['id']]
-            );
-        } catch (PDOException $e) {
-            // Deux personnes qui prennent la même adresse en même temps : la contrainte UNIQUE de la base arrête la seconde.
-            $this->renderPage($result['data'], ['email' => self::EMAIL_TAKEN], [], 422);
+        $currentEmail = (string) $account['email'];
+        $newEmail = $result['data']['email'];
+        $emailChanged = strtolower($newEmail) !== strtolower($currentEmail);
 
-            return;
+        // Le lien part en premier : s'il ne peut pas partir, rien n'est enregistré (ni le nom, ni la demande).
+        if ($emailChanged) {
+            try {
+                $sent = $this->verifier->sendLink((int) $account['id'], $result['data']['name'], $newEmail, $currentEmail);
+            } catch (RuntimeException $e) {
+                $this->renderPage($result['data'], ['email' => self::MAIL_FAILED], [], 503);
+
+                return;
+            }
+            if (!$sent) {
+                $this->renderPage($result['data'], ['email' => EmailVerificationController::TOO_MANY_MESSAGE], [], 429);
+
+                return;
+            }
         }
 
+        // Liste blanche : seule la colonne `name` change ici. L'adresse ne change qu'à la confirmation du lien.
+        $this->db->update('users', ['name' => $result['data']['name']], 'id = ?', [(int) $account['id']]);
+
         $this->refreshSession((int) $account['id'], $result['data']['name']);
-        $this->flash->set('Votre profil a été mis à jour.');
+        $this->flash->set(
+            $emailChanged
+                ? 'Votre profil a été mis à jour. Un lien de confirmation vient d\'être envoyé à ' . $newEmail
+                    . ' : votre adresse actuelle (' . $currentEmail . ') reste utilisée jusqu\'à la confirmation.'
+                : 'Votre profil a été mis à jour.'
+        );
         $this->app->redirect('/profile');
     }
 
@@ -176,6 +204,8 @@ class ProfileController
             return null;
         }
 
+        $this->pendingEmail = $this->verifier->pendingAddress((int) $rows[0]['id'], (string) $rows[0]['email']);
+
         return $rows[0];
     }
 
@@ -218,6 +248,7 @@ class ProfileController
 
         $this->app->render('profile/index', [
             'values' => $values,
+            'pending_email' => $this->pendingEmail,
             'errors' => $errors,
             'password_errors' => $passwordErrors,
             'csrf_token' => $this->csrf->token(),

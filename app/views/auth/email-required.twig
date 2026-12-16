@@ -1,0 +1,14 @@
+{% extends 'layout.twig' %}
+
+{% block title %}Adresse e-mail à vérifier — Papeterie{% endblock %}
+
+{% block page_class %} page--form{% endblock %}
+
+{% block body %}
+<div class="card">
+    <h1 class="card__title--lg">Adresse e-mail à vérifier</h1>
+    <p>Vous pouvez consulter l'application, mais <strong>créer ou modifier une commande</strong> demande une adresse e-mail vérifiée.</p>
+    <p>Ouvrez le lien que nous vous avons envoyé par e-mail, ou demandez-en un nouveau.</p>
+    <p class="mb-0"><a class="btn" href="{{ base_url }}verify-email">Vérifier mon adresse e-mail</a></p>
+</div>
+{% endblock %}

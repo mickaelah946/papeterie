@@ -39,6 +39,34 @@ class EmailVerification extends OneTimeToken
         parent::__construct($databaseConnection, 'email_verifications');
     }
 
+    /**
+     * La nouvelle adresse que la personne a demandée et qui attend sa confirmation : la plus récente adresse, différente de celle du compte,
+     * dont le lien n'est ni utilisé ni expiré. Rien (null) s'il n'y en a pas.
+     */
+    public function pendingAddress(int $userId, string $currentEmail, string $now): ?string
+    {
+        $row = $this->fresh()
+            ->eq('user_id', $userId)
+            ->isNull('used_at')
+            ->gt('expires_at', $now)
+            ->ne('email', strtolower($currentEmail))
+            ->orderByColumn('id', 'DESC')
+            ->find();
+
+        return $row->isHydrated() ? (string) $row->toArray()['email'] : null;
+    }
+
+    /**
+     * Annule les liens non utilisés de ce compte pour CETTE adresse seulement (les doublons d'une même adresse).
+     * Les liens pour une autre adresse (par exemple un changement d'adresse en attente) restent utilisables.
+     *
+     * @return int le nombre de liens annulés
+     */
+    public function invalidateUnusedFor(int $userId, string $email, string $now): int
+    {
+        return $this->fresh()->eq('user_id', $userId)->eq('email', strtolower($email))->isNull('used_at')->updateAll(['used_at' => $now]);
+    }
+
     protected function fresh(): OneTimeToken
     {
         return new self($this->getDatabaseConnection());

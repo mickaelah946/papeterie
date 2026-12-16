@@ -6,6 +6,7 @@ namespace Tests\Unit;
 
 use App\Controller\EmailVerificationController;
 use App\Controller\PasswordResetController;
+use App\Controller\ProfileController;
 use App\Utils\CustomerValidator;
 use App\Utils\OrderFilter;
 use App\Utils\OrderValidator;
@@ -157,6 +158,8 @@ class RulesDocumentTest extends TestCase
             EmailVerificationController::VERIFIED_MESSAGE,
             EmailVerificationController::ALREADY_VERIFIED_MESSAGE,
             EmailVerificationController::TOO_MANY_MESSAGE,
+            EmailVerificationController::TAKEN_MESSAGE,
+            ProfileController::MAIL_FAILED,
         ]);
     }
 
@@ -190,6 +193,8 @@ class RulesDocumentTest extends TestCase
             'connexion : jeton' => ['app/Controller/AuthController.php', 'Le formulaire a expiré. Veuillez le renvoyer.'],
             'inscription : e-mail envoyé' => ['app/Controller/AuthController.php', 'Un e-mail vient de vous être envoyé pour vérifier votre adresse (lien valable 24 heures).'],
             'inscription : e-mail non écrit' => ['app/Controller/AuthController.php', 'a pas pu être envoyé : demandez un nouveau lien depuis la page « Mon adresse e-mail ».'],
+            'adresse à vérifier : page 403' => ['app/views/auth/email-required.twig', 'demande une adresse e-mail vérifiée.'],
+            'adresse à vérifier : bandeau' => ['app/views/layout.twig', 'Vérifiez votre adresse e-mail'],
             'vérification : jeton' => ['app/Controller/EmailVerificationController.php', 'Le formulaire a expiré. Veuillez le renvoyer.'],
             'mot de passe oublié : jeton' => ['app/Controller/PasswordResetController.php', 'Le formulaire a expiré. Veuillez le renvoyer.'],
             'client : jeton' => ['app/Controller/CustomerController.php', 'Le formulaire a expiré. Veuillez le renvoyer.'],

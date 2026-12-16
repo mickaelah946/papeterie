@@ -73,6 +73,9 @@ class EmailVerificationFlowTest extends TestCase
     /** @var callable|null Appelé juste après la lecture du lien (pour simuler un envoi concurrent). */
     private $afterFind;
 
+    /** @var callable|null Appelé juste avant que le lien soit marqué « utilisé », dans la transaction (pour simuler un changement concurrent du compte). */
+    private $beforeConsume;
+
     /** @var string */
     private $redirected = '';
 
@@ -203,6 +206,13 @@ class EmailVerificationFlowTest extends TestCase
 
                         return $row;
                     }
+
+                    public function consume(int $id, string $now): int
+                    {
+                        $this->test->beforeConsume();
+
+                        return parent::consume($id, $now);
+                    }
                 };
             }
         };
@@ -227,12 +237,22 @@ class EmailVerificationFlowTest extends TestCase
     }
 
     /**
+     * Appelé par le modèle de test, juste avant que le lien soit consommé (dans la transaction).
+     */
+    public function beforeConsume(): void
+    {
+        if ($this->beforeConsume !== null) {
+            ($this->beforeConsume)();
+        }
+    }
+
+    /**
      * Envoie un lien pour le compte n° 3 et rend le jeton lu dans l'e-mail. La ligne est datée à l'heure fictive du test.
      */
-    private function sendLinkTo(int $userId = 3, string $email = 'employe@papeterie.test'): string
+    private function sendLinkTo(int $userId = 3, string $email = 'employe@papeterie.test', ?string $currentEmail = null): string
     {
         $before = count($this->emails);
-        $this->assertTrue($this->verifier()->sendLink($userId, 'Compte Test', $email));
+        $this->assertTrue($this->verifier()->sendLink($userId, 'Compte Test', $email, $currentEmail));
         $this->db->update('email_verifications', ['created_at' => gmdate('Y-m-d\TH:i:s\Z', $this->now)], 'id = (SELECT MAX(id) FROM email_verifications)');
 
         $this->assertCount($before + 1, $this->emails, 'un e-mail doit partir');
@@ -252,6 +272,11 @@ class EmailVerificationFlowTest extends TestCase
         $value = $this->db->fetchField('SELECT email_verified_at FROM users WHERE id = ?', [$userId]);
 
         return $value === null ? null : (string) $value;
+    }
+
+    private function emailOf(int $userId): string
+    {
+        return (string) $this->db->fetchField('SELECT email FROM users WHERE id = ?', [$userId]);
     }
 
     private function usedCount(): int
@@ -476,16 +501,184 @@ class EmailVerificationFlowTest extends TestCase
     // Adresse changée entre-temps, deux envois en même temps, panne
     // ------------------------------------------------------------------
 
-    public function testALinkForAnAddressThatIsNoLongerTheOneOfTheAccountVerifiesNothing(): void
+    public function testALinkForAnAccountThatDoesNotExistAnymoreIsRefused(): void
     {
-        $token = $this->sendLinkTo(3, 'employe@papeterie.test');
-        $this->db->update('users', ['email' => 'autre@papeterie.test'], 'id = ?', [3]);
+        $token = $this->sendLinkTo();
+        $this->db->exec('PRAGMA foreign_keys = OFF');
+        $this->db->update('email_verifications', ['user_id' => 999], 'id = (SELECT MAX(id) FROM email_verifications)');
 
         $this->confirmWith($token);
 
         $this->assertStringContainsString('n\'est pas valide', $this->lastInvalidMessage());
-        $this->assertNull($this->verifiedAt(), 'l\'adresse vérifiée n\'est pas celle du compte');
-        $this->assertSame(0, $this->usedCount(), 'la transaction est annulée');
+        $this->assertSame(0, $this->usedCount());
+    }
+
+    // ------------------------------------------------------------------
+    // Changement d'adresse : la nouvelle adresse est vérifiée avant de remplacer l'ancienne
+    // ------------------------------------------------------------------
+
+    public function testOpeningTheLinkOfANewAddressChangesNothingAndTellsWhichAccountItIs(): void
+    {
+        $token = $this->sendLinkTo(3, 'nouvelle@exemple.mg', 'employe@papeterie.test');
+
+        $this->pages = [];
+        $this->controller()->showConfirm($token);
+
+        $this->assertSame('auth/verify-email-confirm', $this->lastPage());
+        $data = $this->lastData();
+        $this->assertTrue($data['change']);
+        $this->assertSame('nouvelle@exemple.mg', $data['email']);
+        $this->assertSame('employe@papeterie.test', $data['account_email'], 'la page dit quelle adresse le compte utilise aujourd\'hui');
+        $this->assertSame('Employe Test', $data['account_name'], 'et à quel compte la nouvelle adresse serait liée');
+        $this->assertSame('employe@papeterie.test', $this->emailOf(3));
+        $this->assertSame(0, $this->usedCount());
+    }
+
+    public function testTheOldAddressIsKeptUntilTheNewOneIsConfirmed(): void
+    {
+        $this->sendLinkTo(3, 'nouvelle@exemple.mg', 'employe@papeterie.test');
+
+        $this->assertSame('employe@papeterie.test', $this->emailOf(3));
+        $this->assertNull($this->verifiedAt(3));
+        $this->assertSame('nouvelle@exemple.mg', $this->verifier()->pendingAddress(3, 'employe@papeterie.test'));
+    }
+
+    public function testConfirmingTheNewAddressReplacesTheOldOneAndVerifiesIt(): void
+    {
+        $this->auth->login(2, 'Gestionnaire Test', 'gestionnaire');
+        $this->assertSame('2026-12-01T08:05:00Z', $this->verifiedAt(2), 'avant : l\'ancienne adresse est vérifiée depuis le 1er décembre');
+        $old = $this->sendLinkTo(2, 'gestion@papeterie.test');
+        $token = $this->sendLinkTo(2, 'nouvelle@exemple.mg', 'gestion@papeterie.test');
+
+        $this->confirmWith($token);
+
+        $this->assertSame('nouvelle@exemple.mg', $this->emailOf(2));
+        $this->assertSame('2026-12-16T14:00:00Z', $this->verifiedAt(2), 'la nouvelle adresse est vérifiée maintenant');
+        $this->assertSame('/customers', $this->redirected);
+        $this->assertNull($this->verifier()->pendingAddress(2, 'nouvelle@exemple.mg'));
+
+        // Le lien de l'ancienne adresse est annulé avec le changement.
+        $this->confirmWith($old);
+        $this->assertStringContainsString('déjà servi', $this->lastInvalidMessage());
+        $this->assertSame('nouvelle@exemple.mg', $this->emailOf(2));
+    }
+
+    public function testConfirmingTheNewAddressVerifiesAnAccountThatWasNotVerified(): void
+    {
+        $token = $this->sendLinkTo(3, 'nouvelle@exemple.mg', 'employe@papeterie.test');
+
+        $this->confirmWith($token);
+
+        $this->assertSame('nouvelle@exemple.mg', $this->emailOf(3));
+        $this->assertNotNull($this->verifiedAt(3));
+        $this->assertSame(0, (int) $this->db->fetchField("SELECT COUNT(*) FROM users WHERE email = 'employe@papeterie.test'"), 'l\'ancienne adresse est libre');
+    }
+
+    public function testTheOldAddressStaysWhenTheLinkOfTheNewOneExpires(): void
+    {
+        $token = $this->sendLinkTo(3, 'nouvelle@exemple.mg', 'employe@papeterie.test');
+        $this->now = self::START + 86400;
+
+        $this->confirmWith($token);
+
+        $this->assertStringContainsString('Ce lien a expiré', $this->lastInvalidMessage());
+        $this->assertSame('employe@papeterie.test', $this->emailOf(3));
+        $this->assertNull($this->verifier()->pendingAddress(3, 'employe@papeterie.test'), 'une demande expirée n\'est plus « en attente »');
+    }
+
+    public function testAnotherAccountCannotKeepAnAddressThatWasTakenInTheMeantime(): void
+    {
+        $token = $this->sendLinkTo(3, 'nouvelle@exemple.mg', 'employe@papeterie.test');
+        // Entre la demande et la confirmation, une autre personne s'inscrit avec cette adresse.
+        $this->db->update('users', ['email' => 'nouvelle@exemple.mg'], 'id = ?', [2]);
+
+        $this->confirmWith($token);
+
+        $this->assertSame(409, $this->response->status());
+        $this->assertSame('auth/verify-link-invalid', $this->lastPage());
+        $this->assertSame(EmailVerificationController::TAKEN_MESSAGE, $this->lastData()['message']);
+        $this->assertSame('employe@papeterie.test', $this->emailOf(3), 'l\'adresse du compte ne change pas');
+        $this->assertSame('nouvelle@exemple.mg', $this->emailOf(2), 'et l\'autre compte garde la sienne');
+        $this->assertNull($this->verifiedAt(3));
+        $this->assertSame(0, $this->usedCount(), 'tout est annulé : le lien n\'est pas consommé');
+    }
+
+    public function testWhenTheAccountAddressChangesDuringTheConfirmationNothingIsWritten(): void
+    {
+        $token = $this->sendLinkTo(3, 'nouvelle@exemple.mg', 'employe@papeterie.test');
+        // Entre la lecture du compte et l'écriture, l'adresse du compte change (un autre changement d'adresse vient d'être confirmé).
+        $this->beforeConsume = function (): void {
+            $this->beforeConsume = null;
+            $this->db->update('users', ['email' => 'autre@papeterie.test'], 'id = ?', [3]);
+        };
+
+        $this->confirmWith($token);
+
+        $this->assertStringContainsString('n\'est pas valide', $this->lastInvalidMessage());
+        $this->assertSame(410, $this->response->status());
+        $this->assertNotSame('nouvelle@exemple.mg', $this->emailOf(3), 'la nouvelle adresse n\'est pas écrite sur un compte qui a changé');
+        $this->assertNull($this->verifiedAt(3));
+        $this->assertSame(0, $this->usedCount(), 'tout est annulé : le lien n\'est pas consommé');
+    }
+
+    public function testConfirmingTheOldAddressDoesNotCancelAPendingChange(): void
+    {
+        $old = $this->sendLinkTo(3, 'employe@papeterie.test');
+        $newer = $this->sendLinkTo(3, 'employe@papeterie.test');
+        $change = $this->sendLinkTo(3, 'nouvelle@exemple.mg', 'employe@papeterie.test');
+
+        $this->confirmWith($old);
+
+        $this->assertNotNull($this->verifiedAt(3));
+        $this->assertSame('employe@papeterie.test', $this->emailOf(3));
+        $this->pages = [];
+        $this->controller()->showConfirm($newer);
+        $this->assertStringContainsString('déjà servi', $this->lastInvalidMessage(), 'les doublons de la même adresse sont annulés');
+        $this->pages = [];
+        $this->controller()->showConfirm($change);
+        $this->assertSame('auth/verify-email-confirm', $this->lastPage(), 'le changement d\'adresse en attente reste possible');
+        $this->assertSame('nouvelle@exemple.mg', $this->verifier()->pendingAddress(3, 'employe@papeterie.test'));
+    }
+
+    public function testTheLatestPendingAddressWinsAndConfirmingItCancelsTheOtherRequests(): void
+    {
+        $first = $this->sendLinkTo(3, 'premiere@exemple.mg', 'employe@papeterie.test');
+        $second = $this->sendLinkTo(3, 'seconde@exemple.mg', 'employe@papeterie.test');
+        $this->assertSame('seconde@exemple.mg', $this->verifier()->pendingAddress(3, 'employe@papeterie.test'));
+
+        $this->confirmWith($second);
+
+        $this->assertSame('seconde@exemple.mg', $this->emailOf(3));
+        $this->confirmWith($first);
+        $this->assertStringContainsString('déjà servi', $this->lastInvalidMessage());
+        $this->assertSame('seconde@exemple.mg', $this->emailOf(3));
+    }
+
+    public function testTheStatusPageShowsThePendingAddress(): void
+    {
+        $this->auth->login(3, 'Employe Test', 'utilisateur');
+        $this->sendLinkTo(3, 'nouvelle@exemple.mg', 'employe@papeterie.test');
+
+        $this->controller()->showStatus();
+
+        $this->assertSame('nouvelle@exemple.mg', $this->lastData()['pending_email']);
+        $this->assertSame('employe@papeterie.test', $this->lastData()['email'], 'l\'adresse du compte reste l\'ancienne');
+    }
+
+    public function testAskingForANewLinkWithAPendingChangeSendsItToTheNewAddress(): void
+    {
+        // Compte déjà vérifié (n° 2) : sans changement en attente, le renvoi est refusé ; avec un changement, le lien repart vers la nouvelle adresse.
+        $this->auth->login(2, 'Gestionnaire Test', 'gestionnaire');
+        $this->sendLinkTo(2, 'nouvelle@exemple.mg', 'gestion@papeterie.test');
+        $before = count($this->emails);
+        $this->submit(['csrf_token' => $this->csrf->token()]);
+
+        $this->controller()->resend();
+
+        $this->assertCount($before + 1, $this->emails);
+        $this->assertSame('nouvelle@exemple.mg', $this->emails[$before]['to']);
+        $this->assertStringContainsString('gestion@papeterie.test', $this->emails[$before]['body'], 'l\'e-mail cite l\'adresse actuelle du compte');
+        $this->assertStringContainsString('nouvelle@exemple.mg', (string) $this->flash->take());
     }
 
     public function testWhenAnotherSubmissionWinsTheRaceTheSecondOneWritesNothing(): void

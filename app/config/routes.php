@@ -23,6 +23,7 @@ use App\Middleware\AdminMiddleware;
 use App\Middleware\LoggedInMiddleware;
 use App\Middleware\ManagerMiddleware;
 use App\Middleware\SecurityHeadersMiddleware;
+use App\Middleware\VerifiedEmailMiddleware;
 use App\Utils\DatabaseFactory;
 use flight\net\Router;
 
@@ -61,11 +62,15 @@ $router->group('', function (Router $router) use ($config) {
             $router->get('/customers/@id:[0-9]+', [CustomerController::class, 'show']);
 
             $router->get('/orders', [OrderController::class, 'index']);
-            $router->get('/orders/new', [OrderController::class, 'create']);
-            $router->post('/orders', [OrderController::class, 'store']);
             $router->get('/orders/@id:[0-9]+', [OrderController::class, 'show']);
-            $router->get('/orders/@id:[0-9]+/edit', [OrderController::class, 'edit']);
-            $router->post('/orders/@id:[0-9]+', [OrderController::class, 'update']);
+
+            // Créer et modifier une commande demande en plus une adresse e-mail vérifiée (page « Adresse e-mail à vérifier », code 403).
+            $router->group('', function (Router $router) {
+                $router->get('/orders/new', [OrderController::class, 'create']);
+                $router->post('/orders', [OrderController::class, 'store']);
+                $router->get('/orders/@id:[0-9]+/edit', [OrderController::class, 'edit']);
+                $router->post('/orders/@id:[0-9]+', [OrderController::class, 'update']);
+            }, [VerifiedEmailMiddleware::class]);
 
             // État de la vérification de l'adresse e-mail et nouveau lien.
             $router->get('/verify-email', [EmailVerificationController::class, 'showStatus']);
@@ -107,7 +112,10 @@ $router->group('', function (Router $router) use ($config) {
             $router->get('/products/@id:[0-9]+/delete', [ProductController::class, 'confirmDelete']);
             $router->post('/products/@id:[0-9]+/delete', [ProductController::class, 'delete']);
 
-            $router->post('/orders/@id:[0-9]+/status', [OrderController::class, 'changeStatus']);
+            // Changer le statut d'une commande la modifie : même règle que la création et la modification.
+            $router->group('', function (Router $router) {
+                $router->post('/orders/@id:[0-9]+/status', [OrderController::class, 'changeStatus']);
+            }, [VerifiedEmailMiddleware::class]);
         }, [ManagerMiddleware::class]);
 
     }
