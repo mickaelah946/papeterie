@@ -446,9 +446,6 @@ code { background: #EEF0F4; padding: 1px 6px; border-radius: 4px; font-size: 0.9
 .mt-24 { margin-top: 24px; }
 .mb-0 { margin-bottom: 0; }
 .legend-note { margin: 16px 0 0; color: var(--muted); font-size: 0.8125rem; }
-ul.posts { list-style: none; padding: 0; margin: 0; }
-ul.posts li { padding: 0.75rem 0; border-bottom: 1px solid var(--border); }
-ul.posts li:last-child { border-bottom: 0; }
 
 @media (max-width: 640px) {
     .site-header__inner, .page { padding-left: 16px; padding-right: 16px; }

@@ -27,7 +27,7 @@ use flight\net\Router;
 $router->group('', function (Router $router) use ($config) {
     $router->get('/', [HomeController::class, 'index']);
 
-    // Posts demo requires SimplePdo (PostController). Skip when DB is disabled.
+    // Toutes les routes ci-dessous ont besoin de la base de données (SimplePdo) : on les saute quand elle est désactivée.
     if (DatabaseFactory::isEnabled($config)) {
         // Comptes : inscription, connexion, déconnexion (la déconnexion est en POST, avec jeton CSRF)
         $router->get('/register', [AuthController::class, 'showRegister']);
