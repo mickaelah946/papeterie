@@ -6,6 +6,7 @@ PRAGMA foreign_keys = ON;
 -- On supprime d'abord les tables qui dépendent des autres.
 DROP TABLE IF EXISTS audit_log;
 DROP TABLE IF EXISTS password_resets;
+DROP TABLE IF EXISTS email_verifications;
 DROP TABLE IF EXISTS order_status_history;
 DROP TABLE IF EXISTS order_lines;
 DROP TABLE IF EXISTS orders;
@@ -22,7 +23,9 @@ CREATE TABLE users (
     password_hash TEXT NOT NULL,
     role          TEXT NOT NULL DEFAULT 'utilisateur'
                   CHECK (role IN ('utilisateur', 'gestionnaire', 'administrateur')),
-    created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+    -- Date à laquelle l'adresse e-mail du compte a été vérifiée (lien reçu par e-mail). Vide : adresse pas encore vérifiée.
+    email_verified_at TEXT
 );
 
 -- Demandes de réinitialisation de mot de passe (« mot de passe oublié »).
@@ -37,6 +40,21 @@ CREATE TABLE password_resets (
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
 CREATE INDEX idx_pwreset_user ON password_resets(user_id, created_at);
+
+-- Vérification de l'adresse e-mail. Même principe que password_resets : seulement l'empreinte SHA-256 du jeton, jamais le jeton.
+-- email : l'adresse que ce lien permet de vérifier. À l'inscription, c'est celle du compte ; lors d'un changement d'adresse,
+-- c'est la NOUVELLE adresse (l'ancienne reste dans users.email jusqu'à la confirmation).
+-- expires_at : 24 heures après la demande. used_at : rempli quand le lien est utilisé (il ne sert qu'une fois).
+CREATE TABLE email_verifications (
+    id         INTEGER PRIMARY KEY,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    email      TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    expires_at TEXT NOT NULL,
+    used_at    TEXT,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+CREATE INDEX idx_emailver_user ON email_verifications(user_id, created_at);
 
 -- Clients. deleted_at reste NULL tant que le client n'est pas supprimé (suppression logique).
 CREATE TABLE customers (

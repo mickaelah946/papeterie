@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit;
 
+use App\Controller\EmailVerificationController;
 use App\Controller\PasswordResetController;
 use App\Utils\CustomerValidator;
 use App\Utils\OrderFilter;
@@ -150,6 +151,26 @@ class RulesDocumentTest extends TestCase
         $this->assertAllInDocument(array_values($messages));
     }
 
+    public function testTheEmailVerificationAnswersAreInTheDocumentWordForWord(): void
+    {
+        $this->assertAllInDocument([
+            EmailVerificationController::VERIFIED_MESSAGE,
+            EmailVerificationController::ALREADY_VERIFIED_MESSAGE,
+            EmailVerificationController::TOO_MANY_MESSAGE,
+        ]);
+    }
+
+    public function testEveryEmailVerificationLinkMessageIsInTheDocument(): void
+    {
+        $constants = (new \ReflectionClass(EmailVerificationController::class))->getConstants();
+        $this->assertArrayHasKey('LINK_MESSAGES', $constants);
+        $messages = $constants['LINK_MESSAGES'];
+        $this->assertIsArray($messages);
+
+        $this->assertCount(3, $messages, 'Un état de lien a été ajouté ou retiré : mettre à jour ce test et le document.');
+        $this->assertAllInDocument(array_values($messages));
+    }
+
     /**
      * Messages écrits directement dans les contrôleurs et les vues : chacun doit être à la fois dans le code et dans le document.
      *
@@ -167,6 +188,9 @@ class RulesDocumentTest extends TestCase
             'connexion : champs' => ['app/Controller/AuthController.php', 'Saisissez votre adresse e-mail et votre mot de passe.'],
             'connexion : identifiants' => ['app/Controller/AuthController.php', 'Adresse e-mail ou mot de passe incorrect.'],
             'connexion : jeton' => ['app/Controller/AuthController.php', 'Le formulaire a expiré. Veuillez le renvoyer.'],
+            'inscription : e-mail envoyé' => ['app/Controller/AuthController.php', 'Un e-mail vient de vous être envoyé pour vérifier votre adresse (lien valable 24 heures).'],
+            'inscription : e-mail non écrit' => ['app/Controller/AuthController.php', 'a pas pu être envoyé : demandez un nouveau lien depuis la page « Mon adresse e-mail ».'],
+            'vérification : jeton' => ['app/Controller/EmailVerificationController.php', 'Le formulaire a expiré. Veuillez le renvoyer.'],
             'mot de passe oublié : jeton' => ['app/Controller/PasswordResetController.php', 'Le formulaire a expiré. Veuillez le renvoyer.'],
             'client : jeton' => ['app/Controller/CustomerController.php', 'Le formulaire a expiré. Veuillez le renvoyer.'],
             'client : suppression' => ['app/Controller/CustomerController.php', 'Le formulaire a expiré. Veuillez confirmer à nouveau.'],

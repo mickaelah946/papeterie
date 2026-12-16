@@ -8,6 +8,7 @@ use App\Controller\AuthController;
 use App\Utils\AuditLog;
 use App\Utils\Auth;
 use App\Utils\CsrfGuard;
+use App\Utils\EmailVerifier;
 use App\Utils\Flash;
 use flight\database\SimplePdo;
 use flight\Engine;
@@ -17,6 +18,7 @@ use flight\util\Collection;
 use PDOException;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use Tests\Support\ArraySession;
 
 class AuthControllerTest extends TestCase
@@ -45,6 +47,9 @@ class AuthControllerTest extends TestCase
     /** @var AuditLog&MockObject */
     private $audit;
 
+    /** @var EmailVerifier&MockObject */
+    private $verifier;
+
     protected function setUp(): void
     {
         $this->app = $this->getMockBuilder(Engine::class)
@@ -64,11 +69,12 @@ class AuthControllerTest extends TestCase
         $this->response = new Response();
         $this->app->method('response')->willReturn($this->response);
         $this->audit = $this->createMock(AuditLog::class);
+        $this->verifier = $this->createMock(EmailVerifier::class);
     }
 
     private function controller(): AuthController
     {
-        return new AuthController($this->app, $this->db, $this->auth, $this->flash, $this->csrf, $this->audit);
+        return new AuthController($this->app, $this->db, $this->auth, $this->flash, $this->csrf, $this->audit, $this->verifier);
     }
 
     /**
@@ -164,6 +170,61 @@ class AuthControllerTest extends TestCase
         $this->assertSame(['id' => 12, 'name' => 'Marie Rakoto', 'role' => 'utilisateur'], $this->auth->user());
         $this->assertSame(1, $this->session->regenerations);
         $this->assertNotNull($this->flash->take());
+    }
+
+    public function testRegisterSendsTheVerificationLinkToTheNewAddressAndSaysSo(): void
+    {
+        $this->post($this->registration());
+        $this->db->method('fetchAll')->willReturn([]);
+        $this->db->method('insert')->willReturn('12');
+
+        $this->verifier->expects($this->once())
+            ->method('sendLink')
+            ->with(12, 'Marie Rakoto', 'marie@exemple.com')
+            ->willReturn(true);
+
+        $this->controller()->register();
+
+        $flash = (string) $this->flash->take();
+        $this->assertStringContainsString('Votre compte a été créé.', $flash);
+        $this->assertStringContainsString('pour vérifier votre adresse (lien valable 24 heures)', $flash);
+    }
+
+    public function testRegisterKeepsTheAccountWhenTheVerificationEmailCannotBeWritten(): void
+    {
+        $this->post($this->registration());
+        $this->db->method('fetchAll')->willReturn([]);
+        $this->db->expects($this->once())->method('insert')->willReturn('12');
+        $this->verifier->method('sendLink')->willThrowException(new RuntimeException('Impossible d\'écrire'));
+        $this->app->expects($this->once())->method('redirect')->with('/customers');
+
+        $this->controller()->register();
+
+        $this->assertSame(['id' => 12, 'name' => 'Marie Rakoto', 'role' => 'utilisateur'], $this->auth->user(), 'le compte est créé et connecté quand même');
+        $flash = (string) $this->flash->take();
+        $this->assertStringContainsString('Votre compte a été créé.', $flash);
+        $this->assertStringContainsString('n\'a pas pu être envoyé', $flash);
+    }
+
+    public function testRegisterWithInvalidDataSendsNoVerificationEmail(): void
+    {
+        $this->post($this->registration(['password' => 'court', 'password_confirmation' => 'court']));
+        $this->db->method('fetchAll')->willReturn([]);
+
+        $this->verifier->expects($this->never())->method('sendLink');
+
+        $this->controller()->register();
+    }
+
+    public function testRegisterWithAnAddressAlreadyUsedSendsNoVerificationEmail(): void
+    {
+        $this->post($this->registration());
+        $this->db->method('fetchAll')->willReturn([['id' => 1]]);
+
+        $this->verifier->expects($this->never())->method('sendLink');
+        $this->db->expects($this->never())->method('insert');
+
+        $this->controller()->register();
     }
 
     public function testRegisterIgnoresARoleSentByTheForm(): void

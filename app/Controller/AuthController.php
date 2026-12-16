@@ -7,11 +7,13 @@ namespace App\Controller;
 use App\Utils\AuditLog;
 use App\Utils\Auth;
 use App\Utils\CsrfGuard;
+use App\Utils\EmailVerifier;
 use App\Utils\Flash;
 use App\Utils\RegistrationValidator;
 use flight\database\SimplePdo;
 use flight\Engine;
 use PDOException;
+use RuntimeException;
 
 /**
  * Inscription, connexion et déconnexion (étape 7).
@@ -43,7 +45,10 @@ class AuthController
     /** @var AuditLog */
     private $audit;
 
-    public function __construct(Engine $app, SimplePdo $db, Auth $auth, Flash $flash, CsrfGuard $csrf, AuditLog $audit)
+    /** @var EmailVerifier */
+    private $verifier;
+
+    public function __construct(Engine $app, SimplePdo $db, Auth $auth, Flash $flash, CsrfGuard $csrf, AuditLog $audit, EmailVerifier $verifier)
     {
         $this->app = $app;
         $this->db = $db;
@@ -51,6 +56,7 @@ class AuthController
         $this->flash = $flash;
         $this->csrf = $csrf;
         $this->audit = $audit;
+        $this->verifier = $verifier;
     }
 
     // ------------------------------------------------------------------
@@ -110,8 +116,17 @@ class AuthController
             return;
         }
 
+        // Le lien de vérification de l'adresse est envoyé tout de suite. Si l'e-mail ne peut pas être écrit, le compte existe quand même :
+        // la personne le sait et pourra demander un nouveau lien depuis la page « Mon adresse e-mail ».
+        try {
+            $this->verifier->sendLink((int) $id, $result['data']['name'], $result['data']['email']);
+            $verification = ' Un e-mail vient de vous être envoyé pour vérifier votre adresse (lien valable 24 heures).';
+        } catch (RuntimeException $e) {
+            $verification = ' L\'e-mail de vérification n\'a pas pu être envoyé : demandez un nouveau lien depuis la page « Mon adresse e-mail ».';
+        }
+
         $this->auth->login((int) $id, $result['data']['name'], $role);
-        $this->flash->set('Bienvenue ' . $result['data']['name'] . ' ! Votre compte a été créé.');
+        $this->flash->set('Bienvenue ' . $result['data']['name'] . ' ! Votre compte a été créé.' . $verification);
         $this->app->redirect(self::HOME_AFTER_LOGIN);
     }
 

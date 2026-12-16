@@ -124,15 +124,39 @@ Un lien refusé donne la page « Lien invalide » avec le code **410** et un mes
 
 Après un changement réussi, la personne est renvoyée vers la connexion (elle n'est pas connectée automatiquement). Limite connue : les sessions déjà ouvertes avec l'ancien mot de passe ne sont pas fermées, car l'application ne garde pas la liste des sessions.
 
+## Détail : vérification de l'adresse e-mail
+
+Une personne qui s'inscrit reçoit un lien pour prouver que l'adresse est bien la sienne. Le lien est écrit dans `app/log/mail.log` (aucun vrai e-mail n'est envoyé). Les comptes de démonstration sont déjà vérifiés. L'inscription réussit même si l'e-mail n'a pas pu être écrit : la personne le lit alors dans le message et demande un nouveau lien.
+
+Page d'état `/verify-email`, réservée aux personnes connectées : elle dit si l'adresse est vérifiée et, sinon, propose « Renvoyer le lien ». Cette page n'a aucun champ à remplir : le seul envoi est le bouton, protégé par le jeton du formulaire.
+
+Limite : 3 liens par heure et par compte, l'e-mail de l'inscription compris. Le quatrième reçoit le code **429** et le message de la page ; rien n'est créé et rien n'est envoyé. Le lien contient un jeton aléatoire de 64 caractères, valable **24 heures** ; la base ne garde que son empreinte SHA-256, jamais le jeton. Un lien plus récent n'annule pas les précédents, mais le premier qui sert annule tous les autres du compte.
+
+### Page de confirmation
+
+Page `/verify-email/<jeton>`, ouverte avec le lien reçu par e-mail ; elle est ouverte aux visiteurs comme aux personnes connectées. **Ouvrir le lien n'écrit rien** : un antivirus ou un aperçu d'e-mail qui ouvre les liens à l'avance ne peut donc pas vérifier l'adresse à la place de la personne. Seul le bouton « Confirmer mon adresse » (un envoi de formulaire avec le jeton CSRF) écrit.
+
+Les contrôles se font dans cet ordre : le lien, le jeton du formulaire (code 403), puis l'écriture. À la confirmation, une seule transaction marque le lien « utilisé » par un `UPDATE` conditionnel (`used_at IS NULL` et pas expiré) et écrit `users.email_verified_at` pour l'adresse qui a reçu le lien. Si l'adresse du compte n'est plus celle du lien, rien n'est écrit et la page « Lien invalide » s'affiche. Si le formulaire est envoyé deux fois en même temps, un seul envoi réussit.
+
+Après la confirmation, une personne connectée retrouve l'application ; une personne non connectée est renvoyée vers la connexion.
+
 ## Autres messages
 
 | Situation | Message | Code |
 |---|---|---|
-| Jeton de formulaire absent ou faux (clients, commandes, comptes, connexion, mot de passe oublié, nouveau mot de passe) | « Le formulaire a expiré. Veuillez le renvoyer. » | 403 |
+| Jeton de formulaire absent ou faux (clients, commandes, comptes, connexion, mot de passe oublié, nouveau mot de passe, vérification de l'adresse) | « Le formulaire a expiré. Veuillez le renvoyer. » | 403 |
 | Confirmation de suppression d'un client ou d'un produit (logique ou définitive) avec un jeton faux | « Le formulaire a expiré. Veuillez confirmer à nouveau. » | 403 |
 | Lien « mot de passe oublié » expiré (plus d'une heure) | « Ce lien a expiré. Un lien n'est valable que 1 heure. » | 410 |
 | Lien « mot de passe oublié » déjà utilisé, ou annulé par un changement de mot de passe | « Ce lien n'est plus valable : il a déjà servi, ou votre mot de passe a été changé depuis. Un lien ne sert qu'une seule fois. » | 410 |
 | Lien « mot de passe oublié » inconnu (adresse mal copiée ou inventée) | « Ce lien n'est pas valide. Vérifiez que l'adresse est copiée en entier, ou demandez un nouveau lien. » | 410 |
+| Lien de vérification de l'adresse expiré (plus de 24 heures) | « Ce lien a expiré. Un lien de vérification n'est valable que 24 heures. » | 410 |
+| Lien de vérification déjà utilisé, ou annulé parce qu'un autre lien du compte a servi | « Ce lien n'est plus valable : il a déjà servi. Un lien ne sert qu'une seule fois. » | 410 |
+| Lien de vérification inconnu, ou qui ne correspond plus à l'adresse du compte | « Ce lien n'est pas valide. Vérifiez que l'adresse est copiée en entier, ou demandez un nouveau lien. » | 410 |
+| Adresse vérifiée | « Votre adresse e-mail est vérifiée. » | 303 vers `/customers` ou `/login` |
+| Nouveau lien demandé alors que l'adresse est déjà vérifiée | « Votre adresse e-mail est déjà vérifiée. » | 303 vers `/verify-email` |
+| Quatrième lien demandé dans la même heure | « Vous avez déjà demandé 3 liens dans la dernière heure. Réessayez un peu plus tard. » | 429 |
+| Inscription réussie | « Bienvenue … ! Votre compte a été créé. Un e-mail vient de vous être envoyé pour vérifier votre adresse (lien valable 24 heures). » | 303 vers `/customers` |
+| Inscription réussie mais e-mail de vérification non écrit | « … L'e-mail de vérification n'a pas pu être envoyé : demandez un nouveau lien depuis la page « Mon adresse e-mail ». » | 303 vers `/customers` |
 | Nouveau mot de passe enregistré | « Votre mot de passe a été changé. Vous pouvez maintenant vous connecter. » | 303 vers `/login` |
 | Suppression définitive d'un client encore utilisé par des commandes | « Suppression définitive impossible : N commande(s) utilise(nt) encore ce client. Il reste supprimé seulement de la liste (suppression logique). » | 409 |
 | Suppression définitive d'un produit encore utilisé par des lignes de commande | « Suppression définitive impossible : N ligne(s) de commande utilise(nt) encore ce produit. Il reste supprimé seulement du catalogue (suppression logique). » | 409 |

@@ -1,0 +1,24 @@
+{% extends 'layout.twig' %}
+
+{% block title %}Confirmer mon adresse e-mail — Papeterie{% endblock %}
+
+{% block page_class %} page--form{% endblock %}
+
+{% block body %}
+<div class="card card--auth">
+    <h1 class="card__title--lg">Confirmer mon adresse e-mail</h1>
+
+    {% if errors.form is defined %}
+        <div class="alert alert--error" role="alert">{{ errors.form }}</div>
+    {% endif %}
+
+    <p>Confirmez-vous que l'adresse <strong>{{ email }}</strong> est bien la vôtre ?</p>
+
+    <form method="post" action="{{ base_url }}verify-email/{{ token }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="btn btn--block">Confirmer mon adresse</button>
+    </form>
+
+    <p class="muted mt-24"><a href="{{ base_url }}login"><strong>Retour à la connexion</strong></a></p>
+</div>
+{% endblock %}

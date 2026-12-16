@@ -1,0 +1,16 @@
+{% extends 'layout.twig' %}
+
+{% block title %}Lien invalide — Papeterie{% endblock %}
+
+{% block page_class %} page--form{% endblock %}
+
+{% block body %}
+<div class="card card--auth">
+    <h1 class="card__title--lg">Lien invalide</h1>
+    <div class="alert alert--error" role="alert">{{ message }}</div>
+
+    <p>Connectez-vous, puis demandez un nouveau lien depuis la page « Mon adresse e-mail ».</p>
+    <p><a class="btn btn--block" href="{{ base_url }}verify-email">Demander un nouveau lien</a></p>
+    <p class="muted mt-24"><a href="{{ base_url }}login"><strong>Retour à la connexion</strong></a></p>
+</div>
+{% endblock %}
