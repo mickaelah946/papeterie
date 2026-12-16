@@ -108,6 +108,39 @@ php database/init.php
 
 **Attention : toutes les tables sont supprimées puis recréées, les données ajoutées à la main sont perdues.** On retrouve la base de démonstration d'origine.
 
+## Envoi des e-mails
+
+Le projet n'a pas de serveur de courrier : **aucun e-mail ne part vraiment**. Chaque message est écrit dans le fichier `app/log/mail.log` (classe `App\Utils\Mailer`). Ce fichier est créé au premier message ; il est ignoré par Git, car il contient les liens en clair : il ne doit jamais être publié.
+
+Trois messages sont écrits ainsi :
+
+| Message | Quand | Validité du lien |
+|---|---|---|
+| Lien « Mot de passe oublié » | demande sur `/forgot-password` | 1 heure |
+| Lien de vérification de l'adresse | inscription (ou « Renvoyer le lien ») | 24 heures |
+| Lien de confirmation d'une nouvelle adresse | changement d'adresse dans « Mon profil » | 24 heures |
+
+Pour ouvrir un lien « reçu par e-mail » :
+
+1. Faire l'action dans le navigateur (par exemple demander un nouveau mot de passe sur `/forgot-password`).
+2. Ouvrir `app/log/mail.log` : le dernier message est à la fin du fichier. Copier le lien dans le navigateur. Sous Windows, `findstr "http" app\log\mail.log` affiche tous les liens.
+
+Les liens commencent par `APP_URL` (voir l'étape 3 de l'installation) ; laissé vide, c'est l'adresse de la requête qui est utilisée. Pour envoyer de vrais e-mails plus tard, il suffit de remplacer le contenu de `send()` dans `app/Utils/Mailer.php` : le reste de l'application ne change pas.
+
+## Mettre à jour une base existante
+
+Une base créée avec une ancienne version du projet n'a pas toutes les tables. Chaque script de `database/` ci-dessous ajoute ce qui manque **sans perdre de données**, après une copie de sécurité dans `app/log/`. S'il n'y a rien à ajouter, il ne change rien. (`php database/init.php` repart de zéro et efface les données.)
+
+Les lancer dans cet ordre, depuis la racine du projet :
+
+| Commande | Ce qu'elle ajoute | À lancer si… |
+|---|---|---|
+| `php database/migrer-statuts.php` | passage à trois statuts (« Brouillon » et « Validée » deviennent « En cours ») | des commandes sont « Brouillon » ou « Validée » |
+| `php database/migrer-historique.php` | la table `order_status_history` | cette table n'existe pas |
+| `php database/migrer-journal.php` | la table `audit_log` | cette table n'existe pas |
+| `php database/migrer-reinitialisation.php` | la table `password_resets` | cette table n'existe pas |
+| `php database/migrer-verification.php` | la colonne `users.email_verified_at` et la table `email_verifications` ; les comptes déjà présents sont marqués vérifiés | cette colonne n'existe pas |
+
 ## Comptes de démonstration
 
 Ces comptes sont dans `database/seed.sql`. Ils servent uniquement aux tests, **jamais en production**. Connectez-vous sur `/login` (par exemple http://localhost:8001/login).
@@ -257,6 +290,9 @@ composer check      # les deux à la suite
 | Erreur au chargement : fichier `config.php` introuvable | Refaire l'étape 3 de l'installation |
 | `Failed to listen on localhost:8000` | Le port est pris : utiliser un autre port (voir Lancement) |
 | `no such table` | La base n'est pas créée : lancer `php database/init.php` |
+| `no such table: password_resets`, `no such column: email_verified_at` (ou une autre table manquante) | Base créée avec une ancienne version : voir « Mettre à jour une base existante » |
+| Le lien « reçu par e-mail » est introuvable | Il est dans `app/log/mail.log` (voir « Envoi des e-mails ») |
+| Le bandeau « Vérifiez votre adresse e-mail » ou une page ne change pas après une mise à jour du code | Vider le dossier `app/cache/twig` (cache des vues), puis recharger la page |
 
 ## Règles de travail
 
