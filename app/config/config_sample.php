@@ -19,6 +19,9 @@ return [
         // Trailing slash is normalized at runtime (Config::baseUrl()).
         // Use '/' for app root, or a subpath like '/myapp' / '/myapp/'.
         'base_url' => '/',
+        // Adresse publique du site, sans barre finale (ex. 'http://localhost:8000'). Sert aux liens des e-mails.
+        // Vide : le lien est construit avec l'adresse de la requête (suffisant sur un poste de travail).
+        'url' => '',
         'timezone' => 'UTC',
     ],
     'database' => [

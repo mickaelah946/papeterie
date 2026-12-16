@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Tests\Unit;
 
+use App\Controller\PasswordResetController;
 use App\Utils\CustomerValidator;
 use App\Utils\OrderFilter;
 use App\Utils\OrderValidator;
+use App\Utils\PasswordResetValidator;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -100,6 +102,26 @@ class RulesDocumentTest extends TestCase
         $this->assertAllInDocument($messages);
     }
 
+    public function testEveryPasswordResetMessageIsInTheDocument(): void
+    {
+        $messages = [];
+        foreach ([
+            ['email' => ''],
+            ['email' => str_repeat('a', 150) . '@x.mg'],
+            ['email' => 'pas-un-email'],
+        ] as $input) {
+            $messages = array_merge($messages, array_values(PasswordResetValidator::validateRequest($input)['errors']));
+        }
+
+        $this->assertCount(3, array_unique($messages), 'Un message a été ajouté ou retiré : mettre à jour ce test et le document.');
+        $this->assertAllInDocument($messages);
+    }
+
+    public function testThePasswordResetAnswerIsInTheDocumentWordForWord(): void
+    {
+        $this->assertAllInDocument([PasswordResetController::SENT_MESSAGE]);
+    }
+
     /**
      * Messages écrits directement dans les contrôleurs et les vues : chacun doit être à la fois dans le code et dans le document.
      *
@@ -117,6 +139,7 @@ class RulesDocumentTest extends TestCase
             'connexion : champs' => ['app/Controller/AuthController.php', 'Saisissez votre adresse e-mail et votre mot de passe.'],
             'connexion : identifiants' => ['app/Controller/AuthController.php', 'Adresse e-mail ou mot de passe incorrect.'],
             'connexion : jeton' => ['app/Controller/AuthController.php', 'Le formulaire a expiré. Veuillez le renvoyer.'],
+            'mot de passe oublié : jeton' => ['app/Controller/PasswordResetController.php', 'Le formulaire a expiré. Veuillez le renvoyer.'],
             'client : jeton' => ['app/Controller/CustomerController.php', 'Le formulaire a expiré. Veuillez le renvoyer.'],
             'client : suppression' => ['app/Controller/CustomerController.php', 'Le formulaire a expiré. Veuillez confirmer à nouveau.'],
             'commande : jeton' => ['app/Controller/OrderController.php', 'Le formulaire a expiré. Veuillez le renvoyer.'],

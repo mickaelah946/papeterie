@@ -26,6 +26,7 @@ final class Config
         'APP_ENV' => 'app.env',
         'APP_DEBUG' => 'app.debug',
         'FLIGHT_BASE_URL' => 'app.base_url',
+        'APP_URL' => 'app.url',
         'APP_TIMEZONE' => 'app.timezone',
         'DB_DRIVER' => 'database.driver',
         'DB_HOST' => 'database.host',
@@ -105,6 +106,18 @@ final class Config
         }
 
         return rtrim($url, '/') . '/';
+    }
+
+    /**
+     * Adresse publique du site, sans barre finale (« https://papeterie.exemple »), ou '' si elle n'est pas réglée.
+     * Sert aux liens écrits dans les e-mails : on ne les construit pas avec l'en-tête Host de la requête, que
+     * n'importe quel visiteur peut falsifier.
+     */
+    public function appUrl(): string
+    {
+        $url = trim((string) $this->get('app.url', ''));
+
+        return rtrim($url, '/');
     }
 
     /**
