@@ -119,7 +119,35 @@ class RulesDocumentTest extends TestCase
 
     public function testThePasswordResetAnswerIsInTheDocumentWordForWord(): void
     {
-        $this->assertAllInDocument([PasswordResetController::SENT_MESSAGE]);
+        $this->assertAllInDocument([PasswordResetController::SENT_MESSAGE, PasswordResetController::CHANGED_MESSAGE]);
+    }
+
+    public function testEveryNewPasswordMessageIsInTheDocument(): void
+    {
+        $messages = [];
+        foreach ([
+            [[], 'a@b.mg'],
+            [['password' => 'court', 'password_confirmation' => 'court'], 'a@b.mg'],
+            [['password' => str_repeat('x', 73), 'password_confirmation' => str_repeat('x', 73)], 'a@b.mg'],
+            [['password' => 'employe@papeterie.test', 'password_confirmation' => 'employe@papeterie.test'], 'employe@papeterie.test'],
+            [['password' => 'NouveauMdp2026', 'password_confirmation' => 'Autre'], 'a@b.mg'],
+        ] as [$input, $email]) {
+            $messages = array_merge($messages, array_values(PasswordResetValidator::validateNewPassword($input, $email)['errors']));
+        }
+
+        $this->assertCount(5, array_unique($messages), 'Un message a été ajouté ou retiré : mettre à jour ce test et le document.');
+        $this->assertAllInDocument($messages);
+    }
+
+    public function testEveryPasswordResetLinkMessageIsInTheDocument(): void
+    {
+        $constants = (new \ReflectionClass(PasswordResetController::class))->getConstants();
+        $this->assertArrayHasKey('LINK_MESSAGES', $constants);
+        $messages = $constants['LINK_MESSAGES'];
+        $this->assertIsArray($messages);
+
+        $this->assertCount(3, $messages, 'Un état de lien a été ajouté ou retiré : mettre à jour ce test et le document.');
+        $this->assertAllInDocument(array_values($messages));
     }
 
     /**

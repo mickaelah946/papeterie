@@ -37,10 +37,12 @@ $router->group('', function (Router $router) use ($config) {
         $router->post('/login', [AuthController::class, 'login']);
         $router->post('/logout', [AuthController::class, 'logout']);
 
-        // Mot de passe oublié : public (la personne n'est pas connectée). La demande du lien ici ;
-        // le choix du nouveau mot de passe arrive avec le lien reçu par e-mail.
+        // Mot de passe oublié : public (la personne n'est pas connectée). La demande du lien, puis le choix du
+        // nouveau mot de passe avec le lien reçu par e-mail (le jeton est dans l'adresse).
         $router->get('/forgot-password', [PasswordResetController::class, 'showRequest']);
         $router->post('/forgot-password', [PasswordResetController::class, 'sendLink']);
+        $router->get('/reset-password/@token', [PasswordResetController::class, 'showReset']);
+        $router->post('/reset-password/@token', [PasswordResetController::class, 'saveNewPassword']);
 
         // Catalogue des produits : public (visiteurs compris).
         $router->get('/products', [ProductController::class, 'index']);

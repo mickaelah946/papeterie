@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Utils;
 
 /**
- * Validation côté serveur des formulaires « mot de passe oublié ».
+ * Validation côté serveur des formulaires « mot de passe oublié » : la demande du lien et le choix du nouveau mot de passe.
  */
 final class PasswordResetValidator
 {
@@ -34,5 +34,40 @@ final class PasswordResetValidator
         }
 
         return ['email' => $email, 'errors' => $errors];
+    }
+
+    /**
+     * Formulaire du nouveau mot de passe (page ouverte avec le lien reçu par e-mail).
+     * Mêmes règles que l'inscription : 8 caractères au moins, 72 octets au plus (limite de bcrypt), différent de l'adresse e-mail,
+     * et la confirmation identique. Le mot de passe n'est pas « trimmé » : les espaces en font partie.
+     *
+     * @param array<string, mixed> $input Données reçues du formulaire
+     * @param string               $email L'adresse du compte (pour refuser un mot de passe identique à l'adresse)
+     *
+     * @return array{password: string, errors: array<string, string>} `password` n'est jamais à réafficher
+     */
+    public static function validateNewPassword(array $input, string $email): array
+    {
+        $password = isset($input['password']) && is_string($input['password']) ? $input['password'] : '';
+        $confirmation = isset($input['password_confirmation']) && is_string($input['password_confirmation'])
+            ? $input['password_confirmation']
+            : '';
+
+        $errors = [];
+        if ($password === '') {
+            $errors['password'] = 'Le mot de passe est obligatoire.';
+        } elseif (mb_strlen($password) < RegistrationValidator::PASSWORD_MIN) {
+            $errors['password'] = 'Le mot de passe doit contenir au moins ' . RegistrationValidator::PASSWORD_MIN . ' caractères.';
+        } elseif (strlen($password) > RegistrationValidator::PASSWORD_MAX_BYTES) {
+            $errors['password'] = 'Le mot de passe est trop long (' . RegistrationValidator::PASSWORD_MAX_BYTES . ' octets au plus).';
+        } elseif (mb_strtolower($password) === mb_strtolower($email)) {
+            $errors['password'] = 'Le mot de passe ne doit pas être identique à l\'adresse e-mail.';
+        }
+
+        if (!isset($errors['password']) && !hash_equals($password, $confirmation)) {
+            $errors['password_confirmation'] = 'Les deux mots de passe ne sont pas identiques.';
+        }
+
+        return ['password' => $password, 'errors' => $errors];
     }
 }

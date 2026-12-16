@@ -17,11 +17,17 @@ use flight\Engine;
 use flight\util\Collection;
 
 /**
- * Mot de passe oublié, première partie : la demande du lien.
+ * Mot de passe oublié : la demande du lien, puis le choix du nouveau mot de passe.
  *
- * La personne tape son adresse e-mail. Si un compte existe (et qu'elle n'a pas déjà fait trop de demandes), on crée un jeton
+ * 1. La demande (showRequest, sendLink). La personne tape son adresse e-mail. Si un compte existe (et qu'elle n'a pas déjà fait trop de demandes), on crée un jeton
  * aléatoire valable 1 heure et on « envoie » le lien par e-mail (simulé : écrit dans app/log/mail.log, voir App\Utils\Mailer).
  * Dans tous les cas, la page répond exactement la même chose : on ne révèle pas quelles adresses ont un compte.
+ *
+ * 2. Le nouveau mot de passe (showReset, saveNewPassword). La personne ouvre le lien reçu. Si le jeton est connu, pas expiré
+ * et pas encore utilisé, elle choisit un mot de passe. Le jeton est « consommé » par un seul UPDATE conditionnel dans la même
+ * transaction que le changement du mot de passe : un lien ne sert qu'une fois, même si le formulaire est envoyé deux fois en
+ * même temps. Les autres liens non utilisés du même compte sont annulés. La personne n'est pas connectée automatiquement :
+ * elle se connecte avec son nouveau mot de passe.
  *
  * Le jeton n'est jamais stocké en clair : la base garde son empreinte SHA-256 (voir App\Utils\SecureToken).
  */
@@ -29,6 +35,16 @@ class PasswordResetController
 {
     /** Même message que l'adresse ait un compte ou non, que la limite de demandes soit atteinte ou non. */
     public const SENT_MESSAGE = 'Si un compte existe avec cette adresse, un lien de réinitialisation vient d\'être envoyé. Il est valable 1 heure.';
+
+    /** Message de la page « lien invalide », selon l'état du lien (voir PasswordReset::stateOf). */
+    private const LINK_MESSAGES = [
+        PasswordReset::STATE_EXPIRED => 'Ce lien a expiré. Un lien n\'est valable que 1 heure.',
+        PasswordReset::STATE_USED => 'Ce lien n\'est plus valable : il a déjà servi, ou votre mot de passe a été changé depuis. Un lien ne sert qu\'une seule fois.',
+        PasswordReset::STATE_UNKNOWN => 'Ce lien n\'est pas valide. Vérifiez que l\'adresse est copiée en entier, ou demandez un nouveau lien.',
+    ];
+
+    /** Message affiché après le changement du mot de passe. */
+    public const CHANGED_MESSAGE = 'Votre mot de passe a été changé. Vous pouvez maintenant vous connecter.';
 
     private const EXPIRED_FORM = 'Le formulaire a expiré. Veuillez le renvoyer.';
 
@@ -107,6 +123,91 @@ class PasswordResetController
     }
 
     /**
+     * Page du nouveau mot de passe, ouverte avec le lien reçu par e-mail.
+     */
+    public function showReset(string $token): void
+    {
+        if ($this->redirectIfLoggedIn()) {
+            return;
+        }
+
+        $link = $this->findLink($token);
+        if ($link['state'] !== PasswordReset::STATE_USABLE) {
+            $this->renderInvalid($link['state']);
+
+            return;
+        }
+
+        $this->renderReset($token, []);
+    }
+
+    /**
+     * Enregistre le nouveau mot de passe. Les tests se font dans cet ordre : lien utilisable, jeton de formulaire,
+     * règles du mot de passe. Tant qu'une erreur reste à corriger, le lien n'est pas consommé.
+     */
+    public function saveNewPassword(string $token): void
+    {
+        if ($this->redirectIfLoggedIn()) {
+            return;
+        }
+
+        $link = $this->findLink($token);
+        $row = $link['row'];
+        if ($link['state'] !== PasswordReset::STATE_USABLE || $row === null) {
+            $this->renderInvalid($link['state']);
+
+            return;
+        }
+
+        $accounts = $this->db->fetchAll('SELECT id, email FROM users WHERE id = ?', [(int) $row['user_id']]);
+        if (!isset($accounts[0])) {
+            $this->renderInvalid(PasswordReset::STATE_UNKNOWN);
+
+            return;
+        }
+        $userId = (int) $accounts[0]['id'];
+
+        $input = $this->app->request()->data->getData();
+        if (!$this->csrf->isValid($input['csrf_token'] ?? null)) {
+            $this->renderReset($token, ['form' => self::EXPIRED_FORM], 403);
+
+            return;
+        }
+
+        $result = PasswordResetValidator::validateNewPassword($input, (string) $accounts[0]['email']);
+        if ($result['errors'] !== []) {
+            $this->renderReset($token, $result['errors'], 422);
+
+            return;
+        }
+
+        // Le hachage est lent (voulu) : on le fait avant la transaction, pour ne pas garder la base bloquée pendant ce temps.
+        $hash = password_hash($result['password'], PASSWORD_DEFAULT);
+        $now = $this->nowIso();
+        $resetId = (int) $row['id'];
+
+        $done = $this->db->transaction(function (SimplePdo $db) use ($resetId, $userId, $hash, $now): bool {
+            $resets = $this->resets($db);
+            // Un seul des deux envois simultanés obtient 1 : l'autre n'écrit rien du tout.
+            if ($resets->consume($resetId, $now) !== 1) {
+                return false;
+            }
+            $db->update('users', ['password_hash' => $hash], 'id = ?', [$userId]);
+            $resets->invalidateUnusedOf($userId, $now);
+
+            return true;
+        });
+        if ($done !== true) {
+            $this->renderInvalid(PasswordReset::STATE_USED);
+
+            return;
+        }
+
+        $this->flash->set(self::CHANGED_MESSAGE);
+        $this->app->redirect('/login');
+    }
+
+    /**
      * Crée la demande et envoie le lien, sauf si ce compte a déjà fait MAX_REQUESTS demandes dans la dernière heure.
      * La demande et l'e-mail vont ensemble : si l'écriture de l'e-mail échoue, la demande n'est pas gardée.
      *
@@ -160,6 +261,26 @@ class PasswordResetController
     }
 
     /**
+     * Retrouve le lien reçu et dit s'il peut servir.
+     *
+     * @return array{state: string, row: array<string, mixed>|null}
+     */
+    private function findLink(string $token): array
+    {
+        $row = $this->resets($this->db)->findByToken($token);
+
+        return ['state' => PasswordReset::stateOf($row, $this->nowIso()), 'row' => $row];
+    }
+
+    /**
+     * L'heure actuelle au format des dates de la base (ISO 8601, UTC).
+     */
+    private function nowIso(): string
+    {
+        return gmdate('Y-m-d\TH:i:s\Z', $this->now());
+    }
+
+    /**
      * L'heure actuelle (secondes Unix). Méthode à part pour pouvoir fixer l'heure dans les tests.
      */
     protected function now(): int
@@ -188,6 +309,47 @@ class PasswordResetController
         $this->app->redirect(self::HOME_WHEN_LOGGED_IN);
 
         return true;
+    }
+
+    /**
+     * Les pages qui contiennent le jeton dans leur adresse ne doivent ni être gardées en mémoire par le navigateur,
+     * ni envoyer cette adresse à un autre site (en-tête Referer).
+     */
+    private function protectTokenPage(): void
+    {
+        $response = $this->app->response();
+        $response->header('Cache-Control', 'no-store');
+        $response->header('Referrer-Policy', 'no-referrer');
+    }
+
+    /**
+     * @param array<string, string> $errors
+     */
+    private function renderReset(string $token, array $errors, int $status = 200): void
+    {
+        $this->protectTokenPage();
+        if ($status !== 200) {
+            $this->app->response()->status($status);
+        }
+
+        $this->app->render('auth/reset-password', [
+            'token' => $token,
+            'errors' => $errors,
+            'csrf_token' => $this->csrf->token(),
+        ]);
+    }
+
+    /**
+     * Page « lien invalide » : code 410 (le lien existait ou n'a jamais existé, il ne marchera plus).
+     */
+    private function renderInvalid(string $state): void
+    {
+        $this->protectTokenPage();
+        $this->app->response()->status(410);
+
+        $this->app->render('auth/reset-link-invalid', [
+            'message' => self::LINK_MESSAGES[$state] ?? self::LINK_MESSAGES[PasswordReset::STATE_UNKNOWN],
+        ]);
     }
 
     /**

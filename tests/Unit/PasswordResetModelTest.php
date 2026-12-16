@@ -215,6 +215,205 @@ class PasswordResetModelTest extends TestCase
     }
 
     // ------------------------------------------------------------------
+    // findByToken
+    // ------------------------------------------------------------------
+
+    /**
+     * Une demande pour ce compte ; rend le jeton en clair (celui du lien).
+     */
+    private function addRequest(int $userId, string $expiresAt = '2026-12-16T15:00:00Z'): string
+    {
+        $token = SecureToken::generate();
+        $this->model()->add(['user_id' => $userId, 'token_hash' => SecureToken::hash($token), 'expires_at' => $expiresAt]);
+
+        return $token;
+    }
+
+    private function usedAt(string $token): ?string
+    {
+        $value = $this->db->fetchField('SELECT used_at FROM password_resets WHERE token_hash = ?', [SecureToken::hash($token)]);
+
+        return $value === null ? null : (string) $value;
+    }
+
+    public function testFindByTokenRetrievesTheRequestFromTheTokenInTheLink(): void
+    {
+        $this->addRequest(2);
+        $token = $this->addRequest(3, '2026-12-16T15:30:00Z');
+
+        $row = $this->model()->findByToken($token);
+
+        $this->assertNotNull($row);
+        $this->assertSame(3, (int) $row['user_id']);
+        $this->assertSame('2026-12-16T15:30:00Z', $row['expires_at']);
+        $this->assertNull($row['used_at']);
+    }
+
+    public function testFindByTokenReturnsNullForAnUnknownToken(): void
+    {
+        $this->addRequest(3);
+
+        $this->assertNull($this->model()->findByToken(SecureToken::generate()));
+    }
+
+    public function testFindByTokenDoesNotAcceptTheStoredHashAsAToken(): void
+    {
+        $token = $this->addRequest(3);
+
+        // Quelqu'un qui lirait la base ne peut pas ouvrir le lien : l'empreinte ne vaut pas le jeton.
+        $this->assertNull($this->model()->findByToken(SecureToken::hash($token)));
+    }
+
+    /**
+     * @dataProvider notATokenProvider
+     */
+    public function testFindByTokenReturnsNullForTextThatCannotBeAToken(string $text): void
+    {
+        $this->addRequest(3);
+
+        $this->assertNull($this->model()->findByToken($text));
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public function notATokenProvider(): array
+    {
+        return [
+            'vide' => [''],
+            'court' => ['abc'],
+            'injection SQL' => ["' OR '1'='1"],
+            'majuscules' => [str_repeat('A', 64)],
+        ];
+    }
+
+    // ------------------------------------------------------------------
+    // stateOf
+    // ------------------------------------------------------------------
+
+    public function testStateOfAnUnknownRequestIsUnknown(): void
+    {
+        $this->assertSame(PasswordReset::STATE_UNKNOWN, PasswordReset::stateOf(null, '2026-12-16T14:00:00Z'));
+    }
+
+    public function testStateOfARequestThatHasNotExpiredAndNotServedIsUsable(): void
+    {
+        $row = ['used_at' => null, 'expires_at' => '2026-12-16T14:00:01Z'];
+
+        $this->assertSame(PasswordReset::STATE_USABLE, PasswordReset::stateOf($row, '2026-12-16T14:00:00Z'));
+    }
+
+    public function testStateOfARequestIsExpiredAtTheExactSecondOfItsEndDate(): void
+    {
+        $row = ['used_at' => null, 'expires_at' => '2026-12-16T14:00:00Z'];
+
+        $this->assertSame(PasswordReset::STATE_EXPIRED, PasswordReset::stateOf($row, '2026-12-16T14:00:00Z'));
+        $this->assertSame(PasswordReset::STATE_EXPIRED, PasswordReset::stateOf($row, '2026-12-16T14:00:01Z'));
+        $this->assertSame(PasswordReset::STATE_USABLE, PasswordReset::stateOf($row, '2026-12-16T13:59:59Z'));
+    }
+
+    public function testStateOfARequestThatServedIsUsedEvenIfItAlsoExpired(): void
+    {
+        $row = ['used_at' => '2026-12-16T13:00:00Z', 'expires_at' => '2026-12-16T13:30:00Z'];
+
+        $this->assertSame(PasswordReset::STATE_USED, PasswordReset::stateOf($row, '2026-12-16T14:00:00Z'));
+        $this->assertSame(PasswordReset::STATE_USED, PasswordReset::stateOf($row, '2026-12-16T13:10:00Z'));
+    }
+
+    // ------------------------------------------------------------------
+    // consume
+    // ------------------------------------------------------------------
+
+    public function testConsumeMarksTheLinkAsUsedAndReturnsOne(): void
+    {
+        $token = $this->addRequest(3);
+        $row = $this->model()->findByToken($token);
+        $this->assertNotNull($row);
+
+        $this->assertSame(1, $this->model()->consume((int) $row['id'], '2026-12-16T14:00:00Z'));
+
+        $this->assertSame('2026-12-16T14:00:00Z', $this->usedAt($token));
+    }
+
+    public function testAnotherSubmissionOfTheSameLinkGetsZeroAndChangesNothing(): void
+    {
+        $token = $this->addRequest(3);
+        $row = $this->model()->findByToken($token);
+        $this->assertNotNull($row);
+        $id = (int) $row['id'];
+
+        $this->assertSame(1, $this->model()->consume($id, '2026-12-16T14:00:00Z'));
+        $this->assertSame(0, $this->model()->consume($id, '2026-12-16T14:05:00Z'), 'un lien ne sert qu\'une seule fois');
+
+        $this->assertSame('2026-12-16T14:00:00Z', $this->usedAt($token), 'la date du premier usage ne change pas');
+    }
+
+    public function testConsumeRefusesAnExpiredLink(): void
+    {
+        $token = $this->addRequest(3, '2026-12-16T14:00:00Z');
+        $row = $this->model()->findByToken($token);
+        $this->assertNotNull($row);
+
+        $this->assertSame(0, $this->model()->consume((int) $row['id'], '2026-12-16T14:00:00Z'));
+        $this->assertSame(0, $this->model()->consume((int) $row['id'], '2026-12-16T15:00:00Z'));
+
+        $this->assertNull($this->usedAt($token));
+    }
+
+    public function testConsumeOnlyTouchesTheGivenRequest(): void
+    {
+        $first = $this->addRequest(3);
+        $second = $this->addRequest(3);
+        $row = $this->model()->findByToken($first);
+        $this->assertNotNull($row);
+
+        $this->model()->consume((int) $row['id'], '2026-12-16T14:00:00Z');
+
+        $this->assertNotNull($this->usedAt($first));
+        $this->assertNull($this->usedAt($second));
+    }
+
+    public function testConsumeOfAnUnknownNumberReturnsZero(): void
+    {
+        $this->assertSame(0, $this->model()->consume(9999, '2026-12-16T14:00:00Z'));
+    }
+
+    // ------------------------------------------------------------------
+    // invalidateUnusedOf
+    // ------------------------------------------------------------------
+
+    public function testInvalidateUnusedOfCancelsTheOtherLinksOfTheAccountOnly(): void
+    {
+        $mine1 = $this->addRequest(3);
+        $mine2 = $this->addRequest(3);
+        $other = $this->addRequest(2);
+
+        $this->assertSame(2, $this->model()->invalidateUnusedOf(3, '2026-12-16T14:00:00Z'));
+
+        $this->assertSame('2026-12-16T14:00:00Z', $this->usedAt($mine1));
+        $this->assertSame('2026-12-16T14:00:00Z', $this->usedAt($mine2));
+        $this->assertNull($this->usedAt($other), 'le lien d\'un autre compte reste utilisable');
+    }
+
+    public function testInvalidateUnusedOfKeepsTheDateOfTheLinksThatAlreadyServed(): void
+    {
+        $used = $this->addRequest(3);
+        $row = $this->model()->findByToken($used);
+        $this->assertNotNull($row);
+        $this->model()->consume((int) $row['id'], '2026-12-16T13:00:00Z');
+        $this->addRequest(3);
+
+        $this->assertSame(1, $this->model()->invalidateUnusedOf(3, '2026-12-16T14:00:00Z'));
+
+        $this->assertSame('2026-12-16T13:00:00Z', $this->usedAt($used));
+    }
+
+    public function testInvalidateUnusedOfAnAccountWithoutLinksReturnsZero(): void
+    {
+        $this->assertSame(0, $this->model()->invalidateUnusedOf(1, '2026-12-16T14:00:00Z'));
+    }
+
+    // ------------------------------------------------------------------
     // Règles de la table
     // ------------------------------------------------------------------
 
