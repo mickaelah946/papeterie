@@ -14,6 +14,7 @@ erDiagram
     ORDERS ||--|{ ORDER_STATUS_HISTORY : "garde la trace de ses statuts"
     USERS ||--o{ ORDER_STATUS_HISTORY : "change le statut"
     USERS ||--o{ AUDIT_LOG : "agit"
+    USERS ||--o{ PASSWORD_RESETS : "demande un nouveau mot de passe"
 
     USERS {
         integer id PK
@@ -74,6 +75,14 @@ erDiagram
         text target_type
         integer target_id
         text detail
+        text created_at
+    }
+    PASSWORD_RESETS {
+        integer id PK
+        integer user_id FK
+        text token_hash UK
+        text expires_at
+        text used_at
         text created_at
     }
 ```
@@ -169,6 +178,19 @@ Le rôle « visiteur » n'est pas stocké : un visiteur n'est pas connecté.
 | detail | TEXT | facultatif, courte phrase écrite par l'application (200 caractères au plus) |
 | created_at | TEXT | obligatoire, date au format ISO 8601 (heure UTC) |
 
+### password_resets (demandes de réinitialisation du mot de passe)
+
+| Colonne | Type | Contraintes |
+|---|---|---|
+| id | INTEGER | clé primaire |
+| user_id | INTEGER | obligatoire, clé étrangère vers users, `RESTRICT` (le compte qui a demandé le lien) |
+| token_hash | TEXT | obligatoire, unique : l'empreinte SHA-256 du jeton, jamais le jeton lui-même |
+| expires_at | TEXT | obligatoire, date au format ISO 8601 (heure UTC) : 1 heure après la demande |
+| used_at | TEXT | facultatif, date d'utilisation du lien (vide tant qu'il n'a pas servi) |
+| created_at | TEXT | obligatoire, date au format ISO 8601 (heure UTC) |
+
+Un index sur (`user_id`, `created_at`) sert à compter les demandes récentes d'un compte.
+
 ## Choix importants
 
 - **Noms de tables au pluriel** (`orders`, pas `order`), car `ORDER` est un mot réservé du SQL.
@@ -178,6 +200,7 @@ Le rôle « visiteur » n'est pas stocké : un visiteur n'est pas connecté.
 - **Statuts d'une commande** : trois statuts. Une commande est créée `en_cours`, puis le gestionnaire ou l'administrateur la passe à `livree` ou à `annulee` (seuls changements permis). `livree` et `annulee` sont finaux. La base refuse une valeur inconnue (`CHECK`) ; les changements permis sont vérifiés par le code (`App\Utils\OrderStatus`), avec un `UPDATE ... WHERE status = ancien statut` pour qu'une commande déjà changée par quelqu'un d'autre ne soit pas écrasée. Seule une commande `en_cours` se modifie. Une base créée avec l'ancienne version à quatre statuts se met à jour avec `php database/migrer-statuts.php`. Le stock ne change pas avec le statut (point ouvert, voir plus haut).
 - **Historique des statuts** (`order_status_history`) : une ligne à la création d'une commande, puis une ligne à chaque changement, écrite dans la même transaction que le changement. Une ligne n'est jamais modifiée. Ses lignes disparaissent avec la commande (`CASCADE`) : c'est la seule exception à la règle `CASCADE` donnée plus bas.
 - **Journal des actions sensibles** (`audit_log`) : qui a fait quoi, sur quoi, et quand, pour les connexions échouées, les changements de rôle et les suppressions. Le journal ne contient jamais de mot de passe, de jeton ni de contenu de formulaire : le champ `detail` est une phrase écrite par le code. La cible (`target_type`, `target_id`) n'a pas de clé étrangère : la ligne du journal doit rester même si l'élément est un jour supprimé pour de bon. La personne (`user_id`) a une clé étrangère `RESTRICT` : un compte qui a des lignes dans le journal ne peut pas être supprimé. Une base créée avant le journal se met à jour avec `php database/migrer-journal.php`.
+- **Mot de passe oublié** (`password_resets`) : le lien envoyé contient un jeton aléatoire de 64 caractères ; la base ne garde que son empreinte SHA-256 (`token_hash`), pour qu'une copie de la base ne donne aucun lien utilisable. Le jeton vaut 1 heure et ne sert qu'une fois (`expires_at`, `used_at`). Un compte fait 3 demandes par heure au plus. Les e-mails sont simulés : ils sont écrits dans `app/log/mail.log`, pas envoyés. Comme pour le journal, la clé étrangère vers `users` est `RESTRICT` : un compte qui a des demandes ne peut pas être supprimé. Une base créée avant cette table se met à jour avec `php database/migrer-reinitialisation.php`.
 - **Prix copié dans la ligne de commande** (`unit_price`) : si le prix du produit change plus tard, les anciennes commandes gardent leur montant.
 - **Suppression logique** pour les clients et les produits (colonne `deleted_at`), pour garder l'historique des commandes.
 - **`CASCADE`** seulement pour les lignes d'une commande ; `RESTRICT` ailleurs.

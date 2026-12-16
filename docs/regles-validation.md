@@ -1,6 +1,6 @@
 # Règles de validation des formulaires
 
-Ce document liste, formulaire par formulaire, ce que le serveur accepte ou refuse et le message affiché. Il couvre les formulaires des **clients**, des **commandes**, de la **période du tableau de bord**, des **filtres de la liste des commandes**, du **changement de rôle** et de la **connexion**. Les formulaires des produits, de l'inscription et du profil sont décrits dans la section « Détail : produit, inscription et profil ».
+Ce document liste, formulaire par formulaire, ce que le serveur accepte ou refuse et le message affiché. Il couvre les formulaires des **clients**, des **commandes**, de la **période du tableau de bord**, des **filtres de la liste des commandes**, du **changement de rôle**, de la **connexion** et du **mot de passe oublié**. Les formulaires des produits, de l'inscription et du profil sont décrits dans la section « Détail : produit, inscription et profil ».
 
 Les messages ci-dessous sont les textes exacts du code. Un test automatique (`tests/Unit/RulesDocumentTest.php`) échoue si un message du code n'est plus dans ce document.
 
@@ -27,6 +27,7 @@ Les messages ci-dessous sont les textes exacts du code. Un test automatique (`te
 | Filtres de la liste des commandes | Recherche : 100 caractères au plus (nom du client ou numéro de commande). Statut : l'un des trois statuts, une autre valeur est ignorée. Dates : deux dates réelles AAAA-MM-JJ, chacune facultative, début avant fin ou égal. | « Une date n'est pas valide (AAAA-MM-JJ). Le filtre par date n'est pas appliqué. », « La date de début doit être avant la date de fin. Le filtre par date n'est pas appliqué. » au-dessus de la liste |
 | Changement de rôle (comptes) | Compte existant, rôle parmi utilisateur, gestionnaire, administrateur, jamais son propre compte. | « Rôle inconnu. », « Vous ne pouvez pas changer votre propre rôle. » |
 | Connexion | E-mail et mot de passe obligatoires ; un e-mail inconnu et un mot de passe faux donnent le même message. | « Saisissez votre adresse e-mail et votre mot de passe. », « Adresse e-mail ou mot de passe incorrect. » |
+| Mot de passe oublié (demande du lien) | E-mail : obligatoire, adresse valide, 150 caractères au plus. Quand l'adresse est valable, la réponse est la même que le compte existe ou non. | « L'adresse e-mail est obligatoire. », « L'e-mail ne doit pas dépasser 150 caractères. », « L'adresse e-mail n'est pas valide. » sous le champ |
 
 ## Détail : clients
 
@@ -95,11 +96,23 @@ Page `/accounts`, réservée à l'administrateur. Un compte inconnu donne une pa
 
 Après une erreur, l'e-mail est conservé dans le champ, jamais le mot de passe.
 
+## Détail : mot de passe oublié
+
+Page `/forgot-password`, réservée aux visiteurs : une personne déjà connectée est renvoyée vers l'application (elle change son mot de passe depuis son profil).
+
+| Champ | Règles côté serveur | Message d'erreur | Aide du navigateur |
+|---|---|---|---|
+| E-mail | Obligatoire. 150 caractères au plus. Adresse valide. La casse et les espaces autour sont ignorés. | « L'adresse e-mail est obligatoire. » (code 422)<br>« L'e-mail ne doit pas dépasser 150 caractères. »<br>« L'adresse e-mail n'est pas valide. » | `type="email"`, `required`, `maxlength="150"` |
+
+Quand l'adresse est valable, la page répond toujours la même chose et renvoie vers la connexion : « Si un compte existe avec cette adresse, un lien de réinitialisation vient d'être envoyé. Il est valable 1 heure. » Elle ne dit jamais si un compte existe : un compte inconnu, un compte qui existe et un compte qui a atteint la limite de demandes reçoivent exactement le même message.
+
+Limite : 3 demandes par heure et par compte. Les suivantes ne créent rien et n'envoient rien, sans message différent. Le lien contient un jeton aléatoire de 64 caractères, valable 1 heure ; la base ne garde que son empreinte SHA-256, jamais le jeton.
+
 ## Autres messages
 
 | Situation | Message | Code |
 |---|---|---|
-| Jeton de formulaire absent ou faux (clients, commandes, comptes, connexion) | « Le formulaire a expiré. Veuillez le renvoyer. » | 403 |
+| Jeton de formulaire absent ou faux (clients, commandes, comptes, connexion, mot de passe oublié) | « Le formulaire a expiré. Veuillez le renvoyer. » | 403 |
 | Confirmation de suppression d'un client ou d'un produit (logique ou définitive) avec un jeton faux | « Le formulaire a expiré. Veuillez confirmer à nouveau. » | 403 |
 | Suppression définitive d'un client encore utilisé par des commandes | « Suppression définitive impossible : N commande(s) utilise(nt) encore ce client. Il reste supprimé seulement de la liste (suppression logique). » | 409 |
 | Suppression définitive d'un produit encore utilisé par des lignes de commande | « Suppression définitive impossible : N ligne(s) de commande utilise(nt) encore ce produit. Il reste supprimé seulement du catalogue (suppression logique). » | 409 |

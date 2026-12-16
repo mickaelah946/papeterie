@@ -85,6 +85,21 @@ class ConfigTest extends TestCase
         $this->assertFalse($config->isDebug());
     }
 
+    public function testAppUrlHasNoTrailingSlashAndIsEmptyWhenNotSet(): void
+    {
+        $this->assertSame('', (new Config([]))->appUrl());
+        $this->assertSame('', (new Config(['app' => ['url' => '']]))->appUrl());
+        $this->assertSame('https://papeterie.exemple', (new Config(['app' => ['url' => 'https://papeterie.exemple/']]))->appUrl());
+        $this->assertSame('http://localhost:8000', (new Config(['app' => ['url' => ' http://localhost:8000 ']]))->appUrl());
+    }
+
+    public function testAppUrlCanBeSetFromTheEnvironment(): void
+    {
+        $merged = Config::mergeEnv(['app' => ['url' => '']], ['APP_URL' => 'https://papeterie.exemple']);
+
+        $this->assertSame('https://papeterie.exemple', (new Config($merged))->appUrl());
+    }
+
     public function testBaseUrlAlwaysHasTrailingSlash(): void
     {
         $this->assertSame('/', (new Config(['app' => ['base_url' => '/']]))->baseUrl());

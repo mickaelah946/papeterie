@@ -56,6 +56,8 @@ cp .env.example .env
 
 Les valeurs par défaut conviennent : base SQLite, fichier `database.sqlite` à la racine du projet.
 
+Réglage facultatif : `APP_URL` (dans `.env`) est l'adresse publique du site, par exemple `https://papeterie.exemple`. Les liens envoyés par e-mail (mot de passe oublié) commencent par cette adresse. Laissé vide, l'application prend celle de la requête, ce qui convient sur un poste de travail mais pas sur un vrai serveur (l'adresse de la requête vient du navigateur, donc d'un visiteur qui peut la falsifier).
+
 **4. Créer la base de données**
 
 ```
@@ -134,6 +136,7 @@ Le menu en haut de chaque page s'adapte au profil et indique le profil courant. 
 | Catalogue des produits (filtre par catégorie) et fiche d'un produit | `/products`, `/products/N` | ✔ | ✔ | ✔ | ✔ |
 | Produits : créer, modifier | `/products/new`, `/products/N/edit` | | | ✔ | ✔ |
 | Inscription, connexion | `/register`, `/login` | ✔ | | | |
+| Mot de passe oublié : demander le lien par e-mail | `/forgot-password` | ✔ | | | |
 | Mon profil : nom, e-mail, mot de passe (jamais le rôle) | `/profile` | | ✔ | ✔ | ✔ |
 | Clients : liste (recherche, tri, pagination) et fiche | `/customers`, `/customers/N` | | ✔ | ✔ | ✔ |
 | Clients : créer, modifier, supprimer | `/customers/new`, `/customers/N/edit` | | | ✔ | ✔ |
@@ -166,6 +169,10 @@ Un visiteur qui ouvre une page protégée est renvoyé vers la connexion ; une p
 **Écran du journal.** L'administrateur lit le journal sur `/admin/journal` (lien « Journal » du menu) : la ligne la plus récente en premier, 15 lignes par page, avec la date et l'heure dans le fuseau de l'application. On peut filtrer par action, par personne et par date (du… au…) ; les filtres se combinent et restent dans les liens de la pagination. Une date fausse ou un début après la fin donne un message, et la liste s'affiche sans filtre de date. Les autres profils voient la page « Accès refusé » (403), un visiteur est renvoyé vers la connexion. Cet écran est en lecture seule : on ne peut ni modifier ni effacer une ligne depuis le site.
 
 **Base créée avant le journal.** Si votre base n'a pas la table `audit_log`, lancez `php database/migrer-journal.php` : le script ajoute la table (vide : ce qui s'est passé avant n'a pas été noté) après une copie de sécurité dans `app/log/`. Si la table existe déjà, le script ne change rien.
+
+**Mot de passe oublié (demande du lien).** Sur `/login`, le lien « Mot de passe oublié ? » ouvre `/forgot-password`. La personne tape son adresse e-mail ; la page répond toujours la même chose (« Si un compte existe avec cette adresse… »), que le compte existe ou non, pour ne pas révéler quelles adresses ont un compte. Si le compte existe, l'application crée un jeton aléatoire de 64 caractères, valable 1 heure, et l'écrit dans le lien envoyé par e-mail. La table `password_resets` ne garde que l'empreinte SHA-256 du jeton, jamais le jeton. Un compte peut faire 3 demandes par heure ; les suivantes ne créent rien. Il n'y a pas de vrai serveur de courrier : les e-mails sont **écrits** dans `app/log/mail.log` (fichier ignoré par Git), où l'on copie le lien pour l'ouvrir. Une personne déjà connectée est renvoyée vers l'application.
+
+**Base créée avant le mot de passe oublié.** Si votre base n'a pas la table `password_resets`, lancez `php database/migrer-reinitialisation.php` : le script ajoute la table (vide) après une copie de sécurité dans `app/log/`. Si la table existe déjà, le script ne change rien.
 
 **Base créée avec les anciens statuts.** Si votre base a des commandes « Brouillon » ou « Validée » (version à quatre statuts), lancez `php database/migrer-statuts.php` : la base passe à trois statuts sans perdre de données (ces commandes deviennent « En cours »), après une copie de sécurité dans `app/log/`. Si la base a déjà trois statuts, le script ne change rien. `php database/init.php` repart de zéro, mais efface les données.
 
@@ -207,12 +214,12 @@ Le tri, la recherche et le filtre se choisissent dans l'adresse (`?clé=valeur`)
 | `public/index.php` | Seul point d'entrée web : reçoit toutes les requêtes |
 | `app/config/routes.php` | Liste des routes (adresse → contrôleur) |
 | `app/Controller/` | Les contrôleurs : reçoivent la requête et préparent la réponse |
-| `app/Model/` | Les modèles : une classe par table, avec les règles d'accès à cette table (`Customer` : clients ; `Product` : produits ; `Order` : commandes) |
+| `app/Model/` | Les modèles : une classe par table, avec les règles d'accès à cette table (`Customer` : clients ; `Product` : produits ; `Order` : commandes ; `PasswordReset` : demandes de réinitialisation du mot de passe) |
 | `app/Middleware/` | Les vérifications avant une route (en-têtes de sécurité, droits) |
-| `app/Utils/` | Classes d'aide : session et connexion (`Auth`), journal des actions sensibles (`AuditLog`), validation des formulaires, graphiques (`ChartBuilder`), mise en forme (`Format`), tri des listes (`Sorting`) |
+| `app/Utils/` | Classes d'aide : session et connexion (`Auth`), journal des actions sensibles (`AuditLog`), e-mails simulés écrits dans `app/log/mail.log` (`Mailer`), jetons aléatoires et leur empreinte (`SecureToken`), validation des formulaires, graphiques (`ChartBuilder`), mise en forme (`Format`), tri des listes (`Sorting`) |
 | `app/views/` | Les pages HTML (Twig) |
 | `public/css/app.css`, `public/js/app.js`, `public/fonts/` | Feuille de style, comportements du navigateur (lignes de commande, bouton « Envoi en cours », recherche avec délai), polices hébergées ici |
-| `database/` | `schema.sql`, `seed.sql`, `init.php` : création de la base ; `migrer-statuts.php`, `migrer-historique.php`, `migrer-journal.php` : mise à jour d'une base existante sans perdre de données |
+| `database/` | `schema.sql`, `seed.sql`, `init.php` : création de la base ; `migrer-statuts.php`, `migrer-historique.php`, `migrer-journal.php`, `migrer-reinitialisation.php` : mise à jour d'une base existante sans perdre de données |
 | `docs/` | Modèle de données, règles de validation des formulaires, maquettes des écrans (`docs/maquettes/`), répartition du binôme, suivi d'avancement |
 | `tests/` | Tests PHPUnit |
 

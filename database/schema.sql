@@ -5,6 +5,7 @@ PRAGMA foreign_keys = ON;
 
 -- On supprime d'abord les tables qui dépendent des autres.
 DROP TABLE IF EXISTS audit_log;
+DROP TABLE IF EXISTS password_resets;
 DROP TABLE IF EXISTS order_status_history;
 DROP TABLE IF EXISTS order_lines;
 DROP TABLE IF EXISTS orders;
@@ -23,6 +24,19 @@ CREATE TABLE users (
                   CHECK (role IN ('utilisateur', 'gestionnaire', 'administrateur')),
     created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
+
+-- Demandes de réinitialisation de mot de passe (« mot de passe oublié »).
+-- On ne garde JAMAIS le jeton lui-même : seulement son empreinte SHA-256 (token_hash). Le jeton en clair n'existe que dans le lien
+-- envoyé par e-mail. expires_at : 1 heure après la demande. used_at : rempli quand le lien est utilisé (il ne sert qu'une fois).
+CREATE TABLE password_resets (
+    id         INTEGER PRIMARY KEY,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    token_hash TEXT NOT NULL UNIQUE,
+    expires_at TEXT NOT NULL,
+    used_at    TEXT,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+CREATE INDEX idx_pwreset_user ON password_resets(user_id, created_at);
 
 -- Clients. deleted_at reste NULL tant que le client n'est pas supprimé (suppression logique).
 CREATE TABLE customers (

@@ -15,6 +15,7 @@ use App\Controller\DashboardController;
 use App\Controller\HomeController;
 use App\Controller\JournalController;
 use App\Controller\OrderController;
+use App\Controller\PasswordResetController;
 use App\Controller\ProductController;
 use App\Controller\ProfileController;
 use App\Middleware\AdminMiddleware;
@@ -35,6 +36,11 @@ $router->group('', function (Router $router) use ($config) {
         $router->get('/login', [AuthController::class, 'showLogin']);
         $router->post('/login', [AuthController::class, 'login']);
         $router->post('/logout', [AuthController::class, 'logout']);
+
+        // Mot de passe oublié : public (la personne n'est pas connectée). La demande du lien ici ;
+        // le choix du nouveau mot de passe arrive avec le lien reçu par e-mail.
+        $router->get('/forgot-password', [PasswordResetController::class, 'showRequest']);
+        $router->post('/forgot-password', [PasswordResetController::class, 'sendLink']);
 
         // Catalogue des produits : public (visiteurs compris).
         $router->get('/products', [ProductController::class, 'index']);
