@@ -14,18 +14,32 @@
 
     {% if verified %}
         <p>Votre adresse e-mail <strong>{{ email }}</strong> est vérifiée.</p>
-        <p class="mb-0"><a href="{{ base_url }}customers">← Retour à l'application</a></p>
     {% else %}
         <p>
             Votre adresse e-mail <strong>{{ email }}</strong> n'est pas encore vérifiée.
-            Ouvrez le lien que nous vous avons envoyé par e-mail : il est valable 24 heures.
+            {% if pending_email is null %}Ouvrez le lien que nous vous avons envoyé par e-mail : il est valable 24 heures.{% endif %}
         </p>
-        <p class="muted">Vous n'avez rien reçu, ou le lien a expiré ? Demandez-en un nouveau.</p>
+    {% endif %}
+
+    {% if pending_email is not null %}
+        <div class="alert alert--info" role="status">
+            <p>
+                Changement d'adresse en attente : <strong>{{ pending_email }}</strong>.
+                Votre adresse actuelle (<strong>{{ email }}</strong>) reste utilisée jusqu'à la confirmation.
+                Ouvrez le lien envoyé à la nouvelle adresse : il est valable 24 heures.
+            </p>
+        </div>
+    {% endif %}
+
+    {% if pending_email is not null or not verified %}
+        <p class="muted">Vous n'avez rien reçu, ou le lien a expiré ? Demandez-en un nouveau{% if pending_email is not null %} (il sera envoyé à {{ pending_email }}){% endif %}.</p>
 
         <form method="post" action="{{ base_url }}verify-email">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <button type="submit" class="btn btn--block">Renvoyer le lien</button>
         </form>
+    {% else %}
+        <p class="mb-0"><a href="{{ base_url }}customers">← Retour à l'application</a></p>
     {% endif %}
 </div>
 {% endblock %}

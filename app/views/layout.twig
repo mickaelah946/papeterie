@@ -48,6 +48,18 @@
         </div>
     </header>
     <main class="page{% block page_class %}{% endblock %}">
+        {# Bandeau : adresse e-mail pas encore vérifiée (sauf sur les pages de la vérification elle-même). #}
+        {% if auth.check and email_status is defined and email_status.pending and not (path starts with '/verify-email') %}
+            <div class="alert alert--warning alert--banner" role="status">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l9.5 17h-19z"/><path d="M12 10v4M12 17.2v.1"/></svg>
+                <span>Vérifiez votre adresse e-mail : tant qu'elle ne l'est pas, vous ne pouvez ni créer ni modifier de commande.</span>
+                <form method="post" action="{{ base_url }}verify-email">
+                    <input type="hidden" name="csrf_token" value="{{ csrf.token }}">
+                    <button type="submit" class="btn btn--secondary btn--small">Renvoyer le lien</button>
+                </form>
+                <a href="{{ base_url }}verify-email">Voir l'état</a>
+            </div>
+        {% endif %}
         {% set flash_message = flash.take %}
         {% if flash_message %}
             <div class="alert alert--success" role="status">

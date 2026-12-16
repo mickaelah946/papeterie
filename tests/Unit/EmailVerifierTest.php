@@ -257,4 +257,46 @@ class EmailVerifierTest extends TestCase
             $this->assertSame(0, $this->countRows(), 'la demande est annulée avec l\'e-mail : elle ne compte pas dans la limite');
         }
     }
+
+    // ------------------------------------------------------------------
+    // Changement d'adresse
+    // ------------------------------------------------------------------
+
+    public function testTheMailOfAnAddressChangeNamesTheCurrentAddressAndSaysItStaysInUse(): void
+    {
+        $this->verifier()->sendLink(3, 'Employe Test', 'nouvelle@exemple.mg', 'employe@papeterie.test');
+
+        $body = $this->sent[0]['body'];
+        $this->assertSame('nouvelle@exemple.mg', $this->sent[0]['to']);
+        $this->assertStringContainsString('actuellement employe@papeterie.test', $body);
+        $this->assertStringContainsString('votre adresse actuelle reste utilisée', $body);
+        $this->assertStringContainsString('rien ne changera', $body);
+        $this->assertSame(1, preg_match('#http://localhost:8001/verify-email/[0-9a-f]{64}#', $body));
+    }
+
+    public function testTheMailOfAFirstVerificationDoesNotTalkAboutAChange(): void
+    {
+        $this->verifier()->sendLink(3, 'Employe Test', 'employe@papeterie.test');
+
+        $this->assertStringNotContainsString('remplacer', $this->sent[0]['body']);
+        $this->assertStringNotContainsString('actuelle', $this->sent[0]['body']);
+    }
+
+    public function testPendingAddressIsTheNewAddressWhoseLinkIsStillValid(): void
+    {
+        $verifier = $this->verifier();
+        $this->assertNull($verifier->pendingAddress(3, 'employe@papeterie.test'));
+
+        $verifier->sendLink(3, 'Employe Test', 'employe@papeterie.test');
+        $this->assertNull($verifier->pendingAddress(3, 'employe@papeterie.test'), 'le lien de l\'adresse du compte n\'est pas un changement');
+
+        $verifier->sendLink(3, 'Employe Test', 'nouvelle@exemple.mg', 'employe@papeterie.test');
+        $this->assertSame('nouvelle@exemple.mg', $verifier->pendingAddress(3, 'employe@papeterie.test'));
+
+        // 24 heures plus tard, jusqu'à la dernière seconde le changement attend ; ensuite il n'attend plus.
+        $this->now = self::START + 86399;
+        $this->assertSame('nouvelle@exemple.mg', $verifier->pendingAddress(3, 'employe@papeterie.test'));
+        $this->now = self::START + 86400;
+        $this->assertNull($verifier->pendingAddress(3, 'employe@papeterie.test'));
+    }
 }

@@ -225,4 +225,51 @@ class EmailVerificationModelTest extends TestCase
         $this->assertSame('2026-12-16T14:00:00Z', $this->usedAt($mine2));
         $this->assertNull($this->usedAt($other));
     }
+
+    // ------------------------------------------------------------------
+    // Changement d'adresse : l'adresse en attente
+    // ------------------------------------------------------------------
+
+    public function testPendingAddressIsTheMostRecentOtherAddressStillUsable(): void
+    {
+        $this->addLink(3, 'employe@papeterie.test');
+        $this->addLink(3, 'premiere@exemple.mg');
+        $this->addLink(3, 'seconde@exemple.mg');
+
+        $this->assertSame('seconde@exemple.mg', $this->model()->pendingAddress(3, 'employe@papeterie.test', '2026-12-16T14:00:00Z'));
+    }
+
+    public function testPendingAddressIgnoresTheAddressOfTheAccountItselfWhateverTheCase(): void
+    {
+        $this->addLink(3, 'employe@papeterie.test');
+
+        $this->assertNull($this->model()->pendingAddress(3, 'employe@papeterie.test', '2026-12-16T14:00:00Z'));
+        $this->assertNull($this->model()->pendingAddress(3, 'EMPLOYE@Papeterie.test', '2026-12-16T14:00:00Z'));
+    }
+
+    public function testPendingAddressIgnoresExpiredUsedAndOtherAccountsLinks(): void
+    {
+        $this->addLink(3, 'expiree@exemple.mg', '2026-12-16T14:00:00Z');
+        $this->addLink(3, 'utilisee@exemple.mg');
+        $this->addLink(2, 'autre@exemple.mg');
+        $id = (int) $this->db->fetchField("SELECT id FROM email_verifications WHERE email = 'utilisee@exemple.mg'");
+        $this->db->update('email_verifications', ['used_at' => '2026-12-16T13:00:00Z'], 'id = ?', [$id]);
+
+        // Le lien expiré expire exactement à 14:00:00 : à cette seconde, il n'est plus « en attente ».
+        $this->assertNull($this->model()->pendingAddress(3, 'employe@papeterie.test', '2026-12-16T14:00:00Z'));
+    }
+
+    public function testInvalidateUnusedForCancelsOnlyTheLinksOfThatAddress(): void
+    {
+        $this->addLink(3, 'employe@papeterie.test');
+        $this->addLink(3, 'employe@papeterie.test');
+        $this->addLink(3, 'nouvelle@exemple.mg');
+        $this->addLink(2, 'employe@papeterie.test');
+
+        $cancelled = $this->model()->invalidateUnusedFor(3, 'EMPLOYE@papeterie.test', '2026-12-16T14:00:00Z');
+
+        $this->assertSame(2, $cancelled);
+        $this->assertSame(2, (int) $this->db->fetchField('SELECT COUNT(*) FROM email_verifications WHERE used_at IS NULL'));
+        $this->assertSame('nouvelle@exemple.mg', $this->model()->pendingAddress(3, 'employe@papeterie.test', '2026-12-16T14:00:00Z'));
+    }
 }

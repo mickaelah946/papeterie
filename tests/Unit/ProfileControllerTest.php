@@ -4,18 +4,20 @@ declare(strict_types=1);
 
 namespace Tests\Unit;
 
+use App\Controller\EmailVerificationController;
 use App\Controller\ProfileController;
 use App\Utils\Auth;
 use App\Utils\CsrfGuard;
+use App\Utils\EmailVerifier;
 use App\Utils\Flash;
 use flight\database\SimplePdo;
 use flight\Engine;
 use flight\net\Request;
 use flight\net\Response;
 use flight\util\Collection;
-use PDOException;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use Tests\Support\ArraySession;
 
 class ProfileControllerTest extends TestCase
@@ -38,6 +40,9 @@ class ProfileControllerTest extends TestCase
     /** @var Response */
     private $response;
 
+    /** @var EmailVerifier&MockObject */
+    private $verifier;
+
     protected function setUp(): void
     {
         $this->app = $this->getMockBuilder(Engine::class)
@@ -49,6 +54,8 @@ class ProfileControllerTest extends TestCase
             ->disableOriginalConstructor()
             ->onlyMethods(['fetchAll', 'update'])
             ->getMock();
+
+        $this->verifier = $this->createMock(EmailVerifier::class);
 
         $this->session = new ArraySession();
         $this->auth = new Auth($this->session);
@@ -62,7 +69,7 @@ class ProfileControllerTest extends TestCase
 
     private function controller(): ProfileController
     {
-        return new ProfileController($this->app, $this->db, $this->auth, new Flash($this->session), $this->csrf);
+        return new ProfileController($this->app, $this->db, $this->auth, new Flash($this->session), $this->csrf, $this->verifier);
     }
 
     /**
@@ -120,6 +127,7 @@ class ProfileControllerTest extends TestCase
             ->method('render')
             ->with('profile/index', [
                 'values' => ['name' => 'Rakoto', 'email' => 'rakoto@example.com'],
+                'pending_email' => null,
                 'errors' => [],
                 'password_errors' => [],
                 'csrf_token' => $this->csrf->token(),
@@ -146,7 +154,7 @@ class ProfileControllerTest extends TestCase
     // Nom et e-mail
     // ------------------------------------------------------------------
 
-    public function testUpdateSavesTheNameAndTheEmailThenRedirects(): void
+    public function testUpdateSavesTheNameAndSendsALinkToTheNewEmailWithoutChangingTheEmailYet(): void
     {
         $this->post(['csrf_token' => $this->csrf->token(), 'name' => '  Rakoto Jean ', 'email' => 'JEAN@Example.COM']);
 
@@ -157,17 +165,113 @@ class ProfileControllerTest extends TestCase
                 [$this->stringContains('id <> ?'), ['jean@example.com', 5]]
             )
             ->willReturnOnConsecutiveCalls([$this->account()], []);
+        // Le lien part vers la NOUVELLE adresse, avec l'adresse actuelle pour que l'e-mail la cite.
+        $this->verifier->expects($this->once())
+            ->method('sendLink')
+            ->with(5, 'Rakoto Jean', 'jean@example.com', 'rakoto@example.com')
+            ->willReturn(true);
+        // Seul le nom est écrit : l'adresse ne change qu'à la confirmation du lien.
         $this->db->expects($this->once())
             ->method('update')
-            ->with('users', ['name' => 'Rakoto Jean', 'email' => 'jean@example.com'], 'id = ?', [5]);
+            ->with('users', ['name' => 'Rakoto Jean'], 'id = ?', [5]);
         $this->app->expects($this->never())->method('render');
         $this->app->expects($this->once())->method('redirect')->with('/profile');
 
         $this->controller()->update();
 
-        $this->assertSame('Votre profil a été mis à jour.', $this->session->get('flash_success'));
+        $flash = (string) $this->session->get('flash_success');
+        $this->assertStringContainsString('jean@example.com', $flash);
+        $this->assertStringContainsString('votre adresse actuelle (rakoto@example.com) reste utilisée jusqu\'à la confirmation', $flash);
         // Le nom de la session est à jour, le rôle n'a pas bougé.
         $this->assertSame(['id' => 5, 'name' => 'Rakoto Jean', 'role' => Auth::ROLE_USER], $this->auth->user());
+    }
+
+    public function testUpdateOnlyTheNameSendsNoLink(): void
+    {
+        // Même adresse, écrite autrement (majuscules) : ce n'est pas un changement d'adresse.
+        $this->post(['csrf_token' => $this->csrf->token(), 'name' => 'Rakoto Jean', 'email' => 'RAKOTO@example.com']);
+        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->account()], []);
+
+        $this->verifier->expects($this->never())->method('sendLink');
+        $this->db->expects($this->once())->method('update')->with('users', ['name' => 'Rakoto Jean'], 'id = ?', [5]);
+
+        $this->controller()->update();
+
+        $this->assertSame('Votre profil a été mis à jour.', $this->session->get('flash_success'));
+    }
+
+    public function testUpdateKeepingAStoredAddressWrittenWithCapitalsIsNotAChange(): void
+    {
+        // Une adresse enregistrée avec des majuscules (ancien compte) : le formulaire la renvoie en minuscules, ce n'est pas un changement.
+        $account = $this->account();
+        $account['email'] = 'Rakoto@Example.com';
+        $this->post(['csrf_token' => $this->csrf->token(), 'name' => 'Rakoto', 'email' => 'rakoto@example.com']);
+        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$account], []);
+
+        $this->verifier->expects($this->never())->method('sendLink');
+        $this->db->expects($this->once())->method('update')->with('users', ['name' => 'Rakoto'], 'id = ?', [5]);
+
+        $this->controller()->update();
+
+        $this->assertSame('Votre profil a été mis à jour.', $this->session->get('flash_success'));
+    }
+
+    public function testUpdateWhenTheLimitOfLinksIsReachedSavesNothing(): void
+    {
+        $this->post(['csrf_token' => $this->csrf->token(), 'name' => 'Rakoto Jean', 'email' => 'jean@example.com']);
+        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->account()], []);
+        $this->verifier->method('sendLink')->willReturn(false);
+
+        $this->db->expects($this->never())->method('update');
+        $this->app->expects($this->never())->method('redirect');
+        $this->app->expects($this->once())
+            ->method('render')
+            ->with('profile/index', $this->callback(static function (array $page): bool {
+                return $page['errors'] === ['email' => EmailVerificationController::TOO_MANY_MESSAGE]
+                    && $page['values'] === ['name' => 'Rakoto Jean', 'email' => 'jean@example.com'];
+            }));
+
+        $this->controller()->update();
+
+        $this->assertSame(429, $this->response->status());
+        $this->assertSame('Rakoto', $this->auth->user()['name'] ?? null, 'le nom de la session ne change pas');
+    }
+
+    public function testUpdateWhenTheEmailCannotBeWrittenSavesNothingAndSaysSo(): void
+    {
+        $this->post(['csrf_token' => $this->csrf->token(), 'name' => 'Rakoto Jean', 'email' => 'jean@example.com']);
+        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->account()], []);
+        $this->verifier->method('sendLink')->willThrowException(new RuntimeException('disque plein'));
+
+        $this->db->expects($this->never())->method('update');
+        $this->app->expects($this->never())->method('redirect');
+        $this->app->expects($this->once())
+            ->method('render')
+            ->with('profile/index', $this->callback(static function (array $page): bool {
+                return $page['errors'] === ['email' => ProfileController::MAIL_FAILED];
+            }));
+
+        $this->controller()->update();
+
+        $this->assertSame(503, $this->response->status());
+    }
+
+    public function testThePageShowsTheNewEmailWaitingForConfirmation(): void
+    {
+        $this->db->method('fetchAll')->willReturn([$this->account()]);
+        $this->verifier->expects($this->once())
+            ->method('pendingAddress')
+            ->with(5, 'rakoto@example.com')
+            ->willReturn('jean@example.com');
+
+        $this->app->expects($this->once())
+            ->method('render')
+            ->with('profile/index', $this->callback(static function (array $page): bool {
+                // L'adresse du compte reste l'ancienne ; la nouvelle est seulement « en attente ».
+                return $page['values']['email'] === 'rakoto@example.com' && $page['pending_email'] === 'jean@example.com';
+            }));
+
+        $this->controller()->show();
     }
 
     /**
@@ -200,10 +304,10 @@ class ProfileControllerTest extends TestCase
         ]);
 
         $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->account()], []);
-        // Exactement deux colonnes mises à jour : name et email. Jamais role.
+        // Une seule colonne mise à jour : name. Jamais role, jamais email (il change par le lien de confirmation).
         $this->db->expects($this->once())
             ->method('update')
-            ->with('users', ['name' => 'Rakoto', 'email' => 'rakoto@example.com'], 'id = ?', [5]);
+            ->with('users', ['name' => 'Rakoto'], 'id = ?', [5]);
 
         $this->controller()->update();
 
@@ -280,25 +384,6 @@ class ProfileControllerTest extends TestCase
         $this->app->expects($this->once())->method('redirect')->with('/profile');
 
         $this->controller()->update();
-    }
-
-    public function testUpdateHandlesTheUniqueConstraintOfTheDatabase(): void
-    {
-        $this->post(['csrf_token' => $this->csrf->token(), 'name' => 'Rakoto', 'email' => 'autre@example.com']);
-        $this->db->method('fetchAll')->willReturnOnConsecutiveCalls([$this->account()], []);
-        $this->db->method('update')->willThrowException(new PDOException('UNIQUE constraint failed: users.email'));
-
-        $this->app->expects($this->never())->method('redirect');
-        $this->app->expects($this->once())
-            ->method('render')
-            ->with('profile/index', $this->callback(static function (array $page): bool {
-                return isset($page['errors']['email']);
-            }));
-
-        $this->controller()->update();
-
-        $this->assertSame(422, $this->response->status());
-        $this->assertNull($this->session->get('flash_success'));
     }
 
     /**

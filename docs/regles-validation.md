@@ -140,6 +140,14 @@ Les contrôles se font dans cet ordre : le lien, le jeton du formulaire (code 40
 
 Après la confirmation, une personne connectée retrouve l'application ; une personne non connectée est renvoyée vers la connexion.
 
+### Accès avant la vérification
+
+Tant que l'adresse n'est pas vérifiée, la personne peut se connecter, consulter les produits, les clients et les commandes, et gérer son profil. Elle ne peut **ni créer ni modifier une commande, ni changer son statut** : ces cinq routes (`/orders/new`, `POST /orders`, `/orders/N/edit`, `POST /orders/N`, `POST /orders/N/status`) renvoient la page « Adresse e-mail à vérifier » avec le code **403**. La règle vaut pour tous les rôles. L'état est relu dans la base à chaque requête : un lien confirmé débloque tout de suite. Un bandeau « Vérifiez votre adresse e-mail » avec un bouton « Renvoyer le lien » s'affiche sur les pages (sauf sur celles de la vérification).
+
+### Changement d'adresse
+
+Dans « Mon profil », une nouvelle adresse suit les mêmes règles que l'inscription (valide, 150 caractères au plus, pas déjà prise par un autre compte). Elle **n'est pas écrite** : un lien est envoyé à la nouvelle adresse (l'e-mail cite l'adresse actuelle) et l'ancienne reste en place jusqu'à la confirmation. Le nom, lui, est enregistré tout de suite ; si le lien ne peut pas partir (limite de 3 liens par heure, ou e-mail non écrit), rien n'est enregistré. La page de confirmation dit à quel compte la nouvelle adresse serait liée. À la confirmation, une seule transaction marque le lien « utilisé », remplace `users.email` par la nouvelle adresse, écrit `email_verified_at` et annule les autres liens du compte. Si une autre personne a pris l'adresse entre-temps, la contrainte `UNIQUE` de la base arrête tout : rien ne change, le message dit que l'adresse est prise (code **409**). Un lien non confirmé expire au bout de 24 heures. La page « Mon adresse e-mail » affiche l'adresse en attente et renvoie le lien à cette adresse.
+
 ## Autres messages
 
 | Situation | Message | Code |
@@ -154,6 +162,8 @@ Après la confirmation, une personne connectée retrouve l'application ; une per
 | Lien de vérification inconnu, ou qui ne correspond plus à l'adresse du compte | « Ce lien n'est pas valide. Vérifiez que l'adresse est copiée en entier, ou demandez un nouveau lien. » | 410 |
 | Adresse vérifiée | « Votre adresse e-mail est vérifiée. » | 303 vers `/customers` ou `/login` |
 | Nouveau lien demandé alors que l'adresse est déjà vérifiée | « Votre adresse e-mail est déjà vérifiée. » | 303 vers `/verify-email` |
+| Nouvelle adresse déjà prise par un autre compte au moment de la confirmation | « Cette adresse e-mail est maintenant utilisée par un autre compte : elle ne peut pas être confirmée. » | 409 |
+| Créer ou modifier une commande (ou changer son statut) sans adresse e-mail vérifiée | Page « Adresse e-mail à vérifier » : « … créer ou modifier une commande demande une adresse e-mail vérifiée. » | 403 |
 | Quatrième lien demandé dans la même heure | « Vous avez déjà demandé 3 liens dans la dernière heure. Réessayez un peu plus tard. » | 429 |
 | Inscription réussie | « Bienvenue … ! Votre compte a été créé. Un e-mail vient de vous être envoyé pour vérifier votre adresse (lien valable 24 heures). » | 303 vers `/customers` |
 | Inscription réussie mais e-mail de vérification non écrit | « … L'e-mail de vérification n'a pas pu être envoyé : demandez un nouveau lien depuis la page « Mon adresse e-mail ». » | 303 vers `/customers` |
@@ -169,5 +179,5 @@ Ces trois formulaires suivent le même modèle (validation serveur, erreur sous 
 |---|---|---|
 | Produit (création et modification, gestionnaire et administrateur) | Nom obligatoire, 100 caractères au plus. Catégorie qui existe. Prix : nombre entier de 1 à 10 000 000 Ar. Stock : nombre entier de 0 à 1 000 000. | « Le nom est obligatoire. », « Choisissez une catégorie. », « Le prix est obligatoire. », « Le prix doit être un nombre entier (chiffres seulement, sans espace, virgule ni signe). », « Le stock est obligatoire (0 si le produit est en rupture). », « Le stock doit être un nombre entier (chiffres seulement, sans espace, virgule ni signe). » |
 | Inscription | Nom obligatoire (100 caractères au plus). E-mail valide (150 caractères au plus), pas déjà utilisé. Mot de passe de 8 caractères au moins, 72 octets au plus. Confirmation identique. Le rôle n'est jamais lu : le compte est toujours « utilisateur ». | « Le nom est obligatoire. », « Le mot de passe est obligatoire. », « Les deux mots de passe ne sont pas identiques. » (les autres messages sont dans `RegistrationValidator`) |
-| Profil : nom et e-mail | Nom obligatoire, 100 caractères au plus. E-mail obligatoire, valide, 150 caractères au plus, pas déjà pris par un autre compte. Seules les colonnes `name` et `email` sont écrites : le rôle n'est jamais modifiable ici. | « Le nom est obligatoire. » (les autres messages sont dans `ProfileValidator`) |
+| Profil : nom et e-mail | Nom obligatoire, 100 caractères au plus. E-mail obligatoire, valide, 150 caractères au plus, pas déjà pris par un autre compte. Seule la colonne `name` est écrite tout de suite : une nouvelle adresse n'est écrite qu'à la confirmation du lien envoyé à cette adresse (voir « Détail : vérification de l'adresse e-mail »). Le rôle n'est jamais modifiable ici. | « Le nom est obligatoire. », « Cette adresse e-mail est déjà utilisée. », « Vous avez déjà demandé 3 liens dans la dernière heure. Réessayez un peu plus tard. » (code 429), « Le lien de confirmation n'a pas pu être envoyé à la nouvelle adresse. Réessayez dans un moment. » (code 503) (les autres messages sont dans `ProfileValidator`) |
 | Profil : mot de passe | Mot de passe actuel rempli et correct. Nouveau mot de passe : mêmes règles que l'inscription, et différent de l'ancien. Confirmation identique. Les mots de passe ne sont jamais réaffichés. | « Saisissez votre mot de passe actuel. », « Le nouveau mot de passe est obligatoire. », « Les deux mots de passe ne sont pas identiques. » (les autres messages sont dans `ProfileValidator`) |

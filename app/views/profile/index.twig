@@ -36,7 +36,11 @@
             <label for="email">Adresse e-mail <span class="required" aria-hidden="true">*</span></label>
             <input id="email" name="email" type="email" maxlength="150" required autocomplete="email" value="{{ values.email }}"{% if errors.email is defined %} aria-invalid="true"{% endif %}>
             {% if errors.email is defined %}<p class="error">{{ errors.email }}</p>{% endif %}
-            <p class="hint"><a href="{{ base_url }}verify-email">Vérifier mon adresse e-mail</a></p>
+            {% if pending_email is not null %}
+                <p class="hint">Changement en attente : <strong>{{ pending_email }}</strong>. Votre adresse actuelle reste utilisée jusqu'à la confirmation. <a href="{{ base_url }}verify-email">Voir l'état</a></p>
+            {% else %}
+                <p class="hint">Si vous changez d'adresse, un lien de confirmation est envoyé à la nouvelle. <a href="{{ base_url }}verify-email">Vérifier mon adresse e-mail</a></p>
+            {% endif %}
         </div>
 
         <button type="submit" class="btn">Enregistrer</button>

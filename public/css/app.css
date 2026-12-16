@@ -221,6 +221,9 @@ code { background: #EEF0F4; padding: 1px 6px; border-radius: 4px; font-size: 0.9
 .alert--warning { background: var(--warn-bg); border-color: var(--warn-border); color: #6B4400; font-weight: 400; }
 .alert--info { background: var(--accent-soft); border-color: #C5D0F7; color: var(--text); font-weight: 400; align-items: center; }
 .alert--info p { margin: 0; flex: 1 1 280px; }
+.alert--banner { align-items: center; flex-wrap: wrap; }
+.alert--banner span { flex: 1 1 280px; }
+.alert--banner form { margin: 0; }
 
 /* ---------- Formulaires ---------- */
 .field { margin-bottom: 18px; }
