@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Controller;
 
 use App\Model\Product;
+use App\Utils\AuditLog;
+use App\Utils\Auth;
 use App\Utils\CsrfGuard;
 use App\Utils\Flash;
 use App\Utils\ProductValidator;
@@ -19,6 +21,9 @@ use PDOException;
  *
  * Le catalogue et les catégories sont des requêtes SQL d'ici ; chercher, ajouter et modifier un produit
  * passent par le modèle App\Model\Product.
+ *
+ * Les suppressions (logique et définitive) s'écrivent aussi dans le journal des actions sensibles (AuditLog),
+ * dans la même transaction que la suppression.
  */
 class ProductController
 {
@@ -57,12 +62,20 @@ class ProductController
     /** @var CsrfGuard */
     private $csrf;
 
-    public function __construct(Engine $app, SimplePdo $db, Flash $flash, CsrfGuard $csrf)
+    /** @var Auth */
+    private $auth;
+
+    /** @var AuditLog */
+    private $audit;
+
+    public function __construct(Engine $app, SimplePdo $db, Flash $flash, CsrfGuard $csrf, Auth $auth, AuditLog $audit)
     {
         $this->app = $app;
         $this->db = $db;
         $this->flash = $flash;
         $this->csrf = $csrf;
+        $this->auth = $auth;
+        $this->audit = $audit;
     }
 
     public function index(): void
@@ -270,12 +283,27 @@ class ProductController
             return;
         }
 
-        $this->db->update(
-            'products',
-            ['deleted_at' => gmdate('Y-m-d\TH:i:s\Z')],
-            'id = ? AND deleted_at IS NULL',
-            [(int) $product['id']]
-        );
+        // La suppression et sa ligne de journal s'écrivent ensemble. Si quelqu'un a supprimé ce produit entre-temps
+        // (aucune ligne changée), il n'y a rien à noter.
+        $user = $this->auth->user();
+        $actorId = $user !== null ? $user['id'] : null;
+        $this->db->transaction(function (SimplePdo $db) use ($product, $actorId): void {
+            $deleted = $db->update(
+                'products',
+                ['deleted_at' => gmdate('Y-m-d\TH:i:s\Z')],
+                'id = ? AND deleted_at IS NULL',
+                [(int) $product['id']]
+            );
+            if ($deleted > 0) {
+                $this->audit->record(
+                    AuditLog::DELETE_SOFT,
+                    $actorId,
+                    AuditLog::TARGET_PRODUCT,
+                    (int) $product['id'],
+                    'Produit « ' . (string) $product['name'] . ' »'
+                );
+            }
+        });
 
         $this->flash->set('Le produit « ' . (string) $product['name'] . ' » a été supprimé.');
         $this->app->redirect('/products');
@@ -312,7 +340,18 @@ class ProductController
         }
 
         try {
-            $this->db->delete('products', 'id = ?', [$productId]);
+            $user = $this->auth->user();
+            $actorId = $user !== null ? $user['id'] : null;
+            $this->db->transaction(function (SimplePdo $db) use ($product, $productId, $actorId): void {
+                $db->delete('products', 'id = ?', [$productId]);
+                $this->audit->record(
+                    AuditLog::DELETE_HARD,
+                    $actorId,
+                    AuditLog::TARGET_PRODUCT,
+                    $productId,
+                    'Produit « ' . (string) $product['name'] . ' »'
+                );
+            });
         } catch (PDOException $e) {
             // Une commande a ajouté ce produit entre-temps : la clé étrangère (RESTRICT) refuse l'effacement.
             $this->renderDelete($product, $this->blockedMessage(1), 409);

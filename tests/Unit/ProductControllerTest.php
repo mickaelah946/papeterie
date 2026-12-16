@@ -6,6 +6,8 @@ namespace Tests\Unit;
 
 use App\Controller\ProductController;
 use App\Model\Product;
+use App\Utils\AuditLog;
+use App\Utils\Auth;
 use App\Utils\CsrfGuard;
 use App\Utils\Flash;
 use flight\database\SimplePdo;
@@ -38,6 +40,15 @@ class ProductControllerTest extends TestCase
     /** @var Response */
     private $response;
 
+    /** @var Auth */
+    private $auth;
+
+    /** @var AuditLog&MockObject */
+    private $audit;
+
+    /** @var bool vrai pendant qu'une transaction est ouverte (voir setUp) */
+    private $inTransaction = false;
+
     protected function setUp(): void
     {
         $this->app = $this->getMockBuilder(Engine::class)
@@ -47,8 +58,18 @@ class ProductControllerTest extends TestCase
 
         $this->db = $this->getMockBuilder(SimplePdo::class)
             ->disableOriginalConstructor()
-            ->onlyMethods(['fetchAll', 'fetchField', 'update', 'delete'])
+            ->onlyMethods(['fetchAll', 'fetchField', 'update', 'delete', 'transaction'])
             ->getMock();
+        // transaction() exécute la fonction reçue, et on note qu'elle tourne « dans une transaction ».
+        $this->db->method('transaction')->willReturnCallback(function (callable $callback) {
+            $this->inTransaction = true;
+            try {
+                return $callback($this->db);
+            } finally {
+                $this->inTransaction = false;
+            }
+        });
+        $this->audit = $this->createMock(AuditLog::class);
         $this->products = $this->getMockBuilder(Product::class)
             ->disableOriginalConstructor()
             ->onlyMethods(['findActive', 'findWithCategory', 'add', 'change'])
@@ -56,13 +77,14 @@ class ProductControllerTest extends TestCase
 
         $this->session = new ArraySession();
         $this->csrf = new CsrfGuard($this->session);
+        $this->auth = new Auth($this->session);
         $this->response = new Response();
         $this->app->method('response')->willReturn($this->response);
     }
 
     private function controller(): ProductController
     {
-        $controller = new class ($this->app, $this->db, new Flash($this->session), $this->csrf) extends ProductController {
+        $controller = new class ($this->app, $this->db, new Flash($this->session), $this->csrf, $this->auth, $this->audit) extends ProductController {
             /** @var Product le faux modèle donné par le test */
             public $model;
 
@@ -641,12 +663,49 @@ class ProductControllerTest extends TestCase
                 'id = ? AND deleted_at IS NULL',
                 [4]
             )
-            ->willReturn(1);
+            ->willReturnCallback(function (): int {
+                $this->assertTrue($this->inTransaction, 'la suppression doit être dans la transaction');
+
+                return 1;
+            });
+        $this->audit->expects($this->once())
+            ->method('record')
+            ->with('delete_soft', null, 'product', 4, 'Produit « Stylo bleu »')
+            ->willReturnCallback(function (): void {
+                $this->assertTrue($this->inTransaction, 'la ligne de journal doit être dans la transaction');
+            });
         $this->app->expects($this->once())->method('redirect')->with('/products');
 
         $this->controller()->delete('4');
 
         $this->assertSame('Le produit « Stylo bleu » a été supprimé.', $this->session->get('flash_success'));
+    }
+
+    public function testDeleteWritesTheNameOfThePersonWhoDeletedInTheJournal(): void
+    {
+        $this->auth->login(2, 'Gestionnaire Test', 'gestionnaire');
+        $this->products->method('findActive')->willReturn($this->existingProduct());
+        $this->db->method('update')->willReturn(1);
+        $this->post(['csrf_token' => $this->csrf->token()]);
+
+        $this->audit->expects($this->once())
+            ->method('record')
+            ->with('delete_soft', 2, 'product', 4, 'Produit « Stylo bleu »');
+
+        $this->controller()->delete('4');
+    }
+
+    public function testDeleteOfAProductAlreadyDeletedByAnotherPersonWritesNothingInTheJournal(): void
+    {
+        $this->products->method('findActive')->willReturn($this->existingProduct());
+        $this->post(['csrf_token' => $this->csrf->token()]);
+
+        // Aucune ligne changée : quelqu'un a supprimé ce produit juste avant.
+        $this->db->expects($this->once())->method('update')->willReturn(0);
+        $this->audit->expects($this->never())->method('record');
+        $this->app->expects($this->once())->method('redirect')->with('/products');
+
+        $this->controller()->delete('4');
     }
 
     public function testDeleteWithBadCsrfTokenIsRefused(): void
@@ -656,6 +715,7 @@ class ProductControllerTest extends TestCase
         $this->post(['csrf_token' => 'faux']);
 
         $this->db->expects($this->never())->method('update');
+        $this->audit->expects($this->never())->method('record');
         $this->app->expects($this->never())->method('redirect');
         $this->app->expects($this->once())->method('render')->with('products/delete', $this->anything());
 
@@ -670,6 +730,7 @@ class ProductControllerTest extends TestCase
         $this->post(['csrf_token' => $this->csrf->token()]);
 
         $this->db->expects($this->never())->method('update');
+        $this->audit->expects($this->never())->method('record');
         $this->app->expects($this->once())->method('notFound');
 
         $this->controller()->delete('9999');
@@ -684,7 +745,20 @@ class ProductControllerTest extends TestCase
             ->willReturn('0');
         $this->post(['csrf_token' => $this->csrf->token()]);
 
-        $this->db->expects($this->once())->method('delete')->with('products', 'id = ?', [4]);
+        $this->db->expects($this->once())
+            ->method('delete')
+            ->with('products', 'id = ?', [4])
+            ->willReturnCallback(function (): int {
+                $this->assertTrue($this->inTransaction, 'la suppression doit être dans la transaction');
+
+                return 1;
+            });
+        $this->audit->expects($this->once())
+            ->method('record')
+            ->with('delete_hard', null, 'product', 4, 'Produit « Stylo bleu »')
+            ->willReturnCallback(function (): void {
+                $this->assertTrue($this->inTransaction, 'la ligne de journal doit être dans la transaction');
+            });
         $this->app->expects($this->once())->method('redirect')->with('/products');
 
         $this->controller()->purge('4');
@@ -692,10 +766,25 @@ class ProductControllerTest extends TestCase
         $this->assertSame('Le produit « Stylo bleu » a été supprimé définitivement.', $this->session->get('flash_success'));
     }
 
+    public function testPurgeWritesTheNameOfTheAdministratorInTheJournal(): void
+    {
+        $this->auth->login(1, 'Admin Test', 'administrateur');
+        $this->products->method('findActive')->willReturn($this->existingProduct());
+        $this->db->method('fetchField')->willReturn('0');
+        $this->post(['csrf_token' => $this->csrf->token()]);
+
+        $this->audit->expects($this->once())
+            ->method('record')
+            ->with('delete_hard', 1, 'product', 4, 'Produit « Stylo bleu »');
+
+        $this->controller()->purge('4');
+    }
+
     public function testPurgeIsBlockedWhileOrderLinesStillUseTheProduct(): void
     {
         $this->products->method('findActive')->willReturn($this->existingProduct());
         $this->db->method('fetchField')->willReturn('1');
+        $this->audit->expects($this->never())->method('record');
         $this->post(['csrf_token' => $this->csrf->token()]);
 
         $this->db->expects($this->never())->method('delete');
@@ -719,6 +808,7 @@ class ProductControllerTest extends TestCase
         $this->products->method('findActive')->willReturn($this->existingProduct());
         $this->db->method('fetchField')->willReturn('0');
         $this->db->method('delete')->willThrowException(new PDOException('FOREIGN KEY constraint failed'));
+        $this->audit->expects($this->never())->method('record');
         $this->post(['csrf_token' => $this->csrf->token()]);
 
         $this->app->expects($this->never())->method('redirect');
@@ -736,6 +826,7 @@ class ProductControllerTest extends TestCase
         $this->post([]);
 
         $this->db->expects($this->never())->method('delete');
+        $this->audit->expects($this->never())->method('record');
         $this->app->expects($this->once())->method('render')->with('products/delete', $this->anything());
 
         $this->controller()->purge('4');
@@ -749,6 +840,7 @@ class ProductControllerTest extends TestCase
         $this->post(['csrf_token' => $this->csrf->token()]);
 
         $this->db->expects($this->never())->method('delete');
+        $this->audit->expects($this->never())->method('record');
         $this->app->expects($this->once())->method('notFound');
 
         $this->controller()->purge('9999');
