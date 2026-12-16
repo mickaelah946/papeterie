@@ -23,7 +23,7 @@ use RuntimeException;
 use Tests\Support\ArraySession;
 
 /**
- * « Mot de passe oublié », première partie : la demande du lien.
+ * « Mot de passe oublié » : la demande du lien, puis le choix du nouveau mot de passe.
  * L'heure est fixée (14 h 00 UTC) et le modèle des demandes est remplacé par un faux, pour vérifier ce que le contrôleur lui demande.
  */
 class PasswordResetControllerTest extends TestCase
@@ -66,7 +66,7 @@ class PasswordResetControllerTest extends TestCase
 
         $this->db = $this->getMockBuilder(SimplePdo::class)
             ->disableOriginalConstructor()
-            ->onlyMethods(['fetchAll', 'transaction'])
+            ->onlyMethods(['fetchAll', 'update', 'transaction'])
             ->getMock();
         // Comme la vraie méthode : on exécute le contenu de la transaction, avec la même connexion.
         $this->db->method('transaction')->willReturnCallback(function (callable $callback) {
@@ -456,5 +456,311 @@ class PasswordResetControllerTest extends TestCase
 
         // La demande et l'e-mail sont dans la même transaction : l'exception remonte, donc la vraie base annule la demande.
         $this->controller()->sendLink();
+    }
+
+    // ------------------------------------------------------------------
+    // Page du nouveau mot de passe (lien reçu par e-mail)
+    // ------------------------------------------------------------------
+
+    private const TOKEN = 'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789';
+
+    /**
+     * La ligne que rendrait findByToken() pour un lien de ce compte.
+     *
+     * @return array<string, mixed>
+     */
+    private function linkRow(string $expiresAt = '2026-12-16T14:30:00Z', ?string $usedAt = null): array
+    {
+        return ['id' => 7, 'user_id' => 3, 'token_hash' => 'x', 'expires_at' => $expiresAt, 'used_at' => $usedAt, 'created_at' => '2026-12-16T13:30:00Z'];
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     */
+    private function postReset(array $data): void
+    {
+        $request = new Request([
+            'url' => '/reset-password/' . self::TOKEN,
+            'base' => '/',
+            'method' => 'POST',
+            'type' => '',
+            'query' => new Collection(),
+            'data' => new Collection($data),
+        ]);
+        $this->app->method('request')->willReturn($request);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function newPasswordForm(string $password = 'NouveauMdp2026', ?string $confirmation = null): array
+    {
+        return [
+            'csrf_token' => $this->csrf->token(),
+            'password' => $password,
+            'password_confirmation' => $confirmation ?? $password,
+        ];
+    }
+
+    private function assertTokenPageIsProtected(): void
+    {
+        $headers = $this->response->headers();
+        $this->assertSame('no-store', $headers['Cache-Control'] ?? null, 'la page ne doit pas être gardée par le navigateur');
+        $this->assertSame('no-referrer', $headers['Referrer-Policy'] ?? null, 'l\'adresse (qui contient le jeton) ne doit pas partir vers un autre site');
+    }
+
+    public function testShowResetRendersTheFormWhenTheLinkIsUsable(): void
+    {
+        $this->resets->expects($this->once())->method('findByToken')->with(self::TOKEN)->willReturn($this->linkRow());
+        $this->app->expects($this->once())
+            ->method('render')
+            ->with('auth/reset-password', [
+                'token' => self::TOKEN,
+                'errors' => [],
+                'csrf_token' => $this->csrf->token(),
+            ]);
+
+        $this->controller()->showReset(self::TOKEN);
+
+        $this->assertSame(200, $this->response->status());
+        $this->assertTokenPageIsProtected();
+    }
+
+    /**
+     * @return array<string, array{array<string, mixed>|null, string}>
+     */
+    public function unusableLinkProvider(): array
+    {
+        return [
+            'inconnu' => [null, 'Ce lien n\'est pas valide. Vérifiez que l\'adresse est copiée en entier, ou demandez un nouveau lien.'],
+            'expiré' => [['id' => 7, 'user_id' => 3, 'expires_at' => '2026-12-16T13:59:59Z', 'used_at' => null], 'Ce lien a expiré. Un lien n\'est valable que 1 heure.'],
+            'expiré à la seconde exacte' => [['id' => 7, 'user_id' => 3, 'expires_at' => '2026-12-16T14:00:00Z', 'used_at' => null], 'Ce lien a expiré. Un lien n\'est valable que 1 heure.'],
+            'déjà utilisé' => [['id' => 7, 'user_id' => 3, 'expires_at' => '2026-12-16T14:30:00Z', 'used_at' => '2026-12-16T13:45:00Z'], 'Ce lien n\'est plus valable : il a déjà servi, ou votre mot de passe a été changé depuis. Un lien ne sert qu\'une seule fois.'],
+        ];
+    }
+
+    /**
+     * @dataProvider unusableLinkProvider
+     *
+     * @param array<string, mixed>|null $row
+     */
+    public function testShowResetRefusesALinkThatCannotBeUsedWithStatus410(?array $row, string $message): void
+    {
+        $this->resets->method('findByToken')->willReturn($row);
+        $this->app->expects($this->once())
+            ->method('render')
+            ->with('auth/reset-link-invalid', ['message' => $message]);
+
+        $this->controller()->showReset(self::TOKEN);
+
+        $this->assertSame(410, $this->response->status());
+        $this->assertTokenPageIsProtected();
+    }
+
+    public function testShowResetSendsALoggedInPersonBackToTheApplication(): void
+    {
+        $this->auth->login(3, 'Employe Test', 'utilisateur');
+
+        $this->resets->expects($this->never())->method('findByToken');
+        $this->app->expects($this->never())->method('render');
+        $this->app->expects($this->once())->method('redirect')->with('/customers');
+
+        $this->controller()->showReset(self::TOKEN);
+    }
+
+    // ------------------------------------------------------------------
+    // Enregistrement du nouveau mot de passe
+    // ------------------------------------------------------------------
+
+    public function testSaveNewPasswordHashesThePasswordConsumesTheLinkAndCancelsTheOthers(): void
+    {
+        $this->postReset($this->newPasswordForm('NouveauMdp2026'));
+        $this->resets->method('findByToken')->willReturn($this->linkRow());
+        $this->db->method('fetchAll')->willReturn([['id' => 3, 'email' => 'employe@papeterie.test']]);
+
+        $calls = [];
+        $this->resets->expects($this->once())
+            ->method('consume')
+            ->with(7, '2026-12-16T14:00:00Z')
+            ->willReturnCallback(static function () use (&$calls): int {
+                $calls[] = 'consume';
+
+                return 1;
+            });
+        $table = $where = '';
+        $data = $params = [];
+        $this->db->expects($this->once())
+            ->method('update')
+            ->willReturnCallback(static function (string $t, array $d, string $w, array $p) use (&$calls, &$table, &$data, &$where, &$params): int {
+                $calls[] = 'update';
+                $table = $t;
+                $data = $d;
+                $where = $w;
+                $params = $p;
+
+                return 1;
+            });
+        $this->resets->expects($this->once())
+            ->method('invalidateUnusedOf')
+            ->with(3, '2026-12-16T14:00:00Z')
+            ->willReturnCallback(static function () use (&$calls): int {
+                $calls[] = 'invalidate';
+
+                return 2;
+            });
+        $this->app->expects($this->once())->method('redirect')->with('/login');
+        $this->app->expects($this->never())->method('render');
+
+        $this->controller()->saveNewPassword(self::TOKEN);
+
+        $this->assertSame(['consume', 'update', 'invalidate'], $calls, 'le lien est consommé en premier : sans lui, rien n\'est écrit');
+        $this->assertSame('users', $table);
+        $this->assertSame('id = ?', $where);
+        $this->assertSame([3], $params);
+        $this->assertSame(['password_hash'], array_keys($data));
+        $this->assertNotSame('NouveauMdp2026', $data['password_hash'], 'le mot de passe n\'est jamais écrit en clair');
+        $this->assertTrue(password_verify('NouveauMdp2026', (string) $data['password_hash']));
+        $this->assertSame(PasswordResetController::CHANGED_MESSAGE, $this->flash->take());
+        $this->assertNull($this->auth->user(), 'la personne n\'est pas connectée automatiquement');
+    }
+
+    public function testSaveNewPasswordWithALinkThatWasConsumedInTheMeantimeWritesNothing(): void
+    {
+        $this->postReset($this->newPasswordForm());
+        $this->resets->method('findByToken')->willReturn($this->linkRow());
+        $this->db->method('fetchAll')->willReturn([['id' => 3, 'email' => 'employe@papeterie.test']]);
+        // Un autre envoi du formulaire a été plus rapide : la base répond 0.
+        $this->resets->method('consume')->willReturn(0);
+
+        $this->db->expects($this->never())->method('update');
+        $this->resets->expects($this->never())->method('invalidateUnusedOf');
+        $this->app->expects($this->never())->method('redirect');
+        $this->app->expects($this->once())
+            ->method('render')
+            ->with('auth/reset-link-invalid', $this->callback(static function (array $page): bool {
+                return strpos($page['message'], 'il a déjà servi') !== false;
+            }));
+
+        $this->controller()->saveNewPassword(self::TOKEN);
+
+        $this->assertSame(410, $this->response->status());
+        $this->assertNull($this->flash->take());
+    }
+
+    /**
+     * @dataProvider unusableLinkProvider
+     *
+     * @param array<string, mixed>|null $row
+     */
+    public function testSaveNewPasswordRefusesALinkThatCannotBeUsedAndWritesNothing(?array $row, string $message): void
+    {
+        $this->postReset($this->newPasswordForm());
+        $this->resets->method('findByToken')->willReturn($row);
+
+        $this->db->expects($this->never())->method('update');
+        $this->resets->expects($this->never())->method('consume');
+        $this->app->expects($this->never())->method('redirect');
+        $this->app->expects($this->once())
+            ->method('render')
+            ->with('auth/reset-link-invalid', ['message' => $message]);
+
+        $this->controller()->saveNewPassword(self::TOKEN);
+
+        $this->assertSame(410, $this->response->status());
+    }
+
+    public function testSaveNewPasswordWhenTheAccountNoLongerExistsShowsTheUnknownLinkPage(): void
+    {
+        $this->postReset($this->newPasswordForm());
+        $this->resets->method('findByToken')->willReturn($this->linkRow());
+        $this->db->method('fetchAll')->willReturn([]);
+
+        $this->db->expects($this->never())->method('update');
+        $this->resets->expects($this->never())->method('consume');
+        $this->app->expects($this->once())
+            ->method('render')
+            ->with('auth/reset-link-invalid', $this->callback(static function (array $page): bool {
+                return strpos($page['message'], 'n\'est pas valide') !== false;
+            }));
+
+        $this->controller()->saveNewPassword(self::TOKEN);
+
+        $this->assertSame(410, $this->response->status());
+    }
+
+    public function testSaveNewPasswordWithoutAValidCsrfTokenShowsTheFormWithStatus403AndKeepsTheLink(): void
+    {
+        $this->postReset(['csrf_token' => 'faux', 'password' => 'NouveauMdp2026', 'password_confirmation' => 'NouveauMdp2026']);
+        $this->resets->method('findByToken')->willReturn($this->linkRow());
+        $this->db->method('fetchAll')->willReturn([['id' => 3, 'email' => 'employe@papeterie.test']]);
+
+        $this->resets->expects($this->never())->method('consume');
+        $this->db->expects($this->never())->method('update');
+        $this->app->expects($this->never())->method('redirect');
+        $this->app->expects($this->once())
+            ->method('render')
+            ->with('auth/reset-password', [
+                'token' => self::TOKEN,
+                'errors' => ['form' => 'Le formulaire a expiré. Veuillez le renvoyer.'],
+                'csrf_token' => $this->csrf->token(),
+            ]);
+
+        $this->controller()->saveNewPassword(self::TOKEN);
+
+        $this->assertSame(403, $this->response->status());
+        $this->assertTokenPageIsProtected();
+    }
+
+    public function testSaveNewPasswordWithABadPasswordShowsTheMessagesWithStatus422AndKeepsTheLink(): void
+    {
+        $this->postReset($this->newPasswordForm('court'));
+        $this->resets->method('findByToken')->willReturn($this->linkRow());
+        $this->db->method('fetchAll')->willReturn([['id' => 3, 'email' => 'employe@papeterie.test']]);
+
+        $this->resets->expects($this->never())->method('consume');
+        $this->db->expects($this->never())->method('update');
+        $this->app->expects($this->never())->method('redirect');
+        $this->app->expects($this->once())
+            ->method('render')
+            ->with('auth/reset-password', [
+                'token' => self::TOKEN,
+                'errors' => ['password' => 'Le mot de passe doit contenir au moins 8 caractères.'],
+                'csrf_token' => $this->csrf->token(),
+            ]);
+
+        $this->controller()->saveNewPassword(self::TOKEN);
+
+        $this->assertSame(422, $this->response->status());
+    }
+
+    public function testSaveNewPasswordRefusesAPasswordIdenticalToTheEmailOfTheAccount(): void
+    {
+        $this->postReset($this->newPasswordForm('employe@papeterie.test'));
+        $this->resets->method('findByToken')->willReturn($this->linkRow());
+        $this->db->method('fetchAll')->willReturn([['id' => 3, 'email' => 'employe@papeterie.test']]);
+
+        $this->resets->expects($this->never())->method('consume');
+        $this->app->expects($this->once())
+            ->method('render')
+            ->with('auth/reset-password', $this->callback(static function (array $page): bool {
+                return array_keys($page['errors']) === ['password'];
+            }));
+
+        $this->controller()->saveNewPassword(self::TOKEN);
+
+        $this->assertSame(422, $this->response->status());
+    }
+
+    public function testSaveNewPasswordSendsALoggedInPersonBackWithoutTouchingAnything(): void
+    {
+        $this->auth->login(3, 'Employe Test', 'utilisateur');
+        $this->postReset($this->newPasswordForm());
+
+        $this->resets->expects($this->never())->method('findByToken');
+        $this->resets->expects($this->never())->method('consume');
+        $this->db->expects($this->never())->method('update');
+        $this->app->expects($this->once())->method('redirect')->with('/customers');
+
+        $this->controller()->saveNewPassword(self::TOKEN);
     }
 }

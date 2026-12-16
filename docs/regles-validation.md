@@ -28,6 +28,7 @@ Les messages ci-dessous sont les textes exacts du code. Un test automatique (`te
 | Changement de rôle (comptes) | Compte existant, rôle parmi utilisateur, gestionnaire, administrateur, jamais son propre compte. | « Rôle inconnu. », « Vous ne pouvez pas changer votre propre rôle. » |
 | Connexion | E-mail et mot de passe obligatoires ; un e-mail inconnu et un mot de passe faux donnent le même message. | « Saisissez votre adresse e-mail et votre mot de passe. », « Adresse e-mail ou mot de passe incorrect. » |
 | Mot de passe oublié (demande du lien) | E-mail : obligatoire, adresse valide, 150 caractères au plus. Quand l'adresse est valable, la réponse est la même que le compte existe ou non. | « L'adresse e-mail est obligatoire. », « L'e-mail ne doit pas dépasser 150 caractères. », « L'adresse e-mail n'est pas valide. » sous le champ |
+| Mot de passe oublié (nouveau mot de passe) | Lien reçu par e-mail : connu, pas expiré (1 heure), jamais utilisé. Mot de passe : obligatoire, 8 caractères au moins, 72 octets au plus, différent de l'adresse e-mail ; confirmation identique. | « Le mot de passe est obligatoire. », « Le mot de passe doit contenir au moins 8 caractères. », « Le mot de passe est trop long (72 octets au plus). », « Le mot de passe ne doit pas être identique à l'adresse e-mail. », « Les deux mots de passe ne sont pas identiques. » sous le champ ; lien refusé : page « Lien invalide » (code 410) |
 
 ## Détail : clients
 
@@ -108,12 +109,31 @@ Quand l'adresse est valable, la page répond toujours la même chose et renvoie 
 
 Limite : 3 demandes par heure et par compte. Les suivantes ne créent rien et n'envoient rien, sans message différent. Le lien contient un jeton aléatoire de 64 caractères, valable 1 heure ; la base ne garde que son empreinte SHA-256, jamais le jeton.
 
+### Page du nouveau mot de passe
+
+Page `/reset-password/<jeton>`, ouverte avec le lien reçu par e-mail. Comme la demande, elle est réservée aux visiteurs.
+
+| Champ | Règles côté serveur | Message d'erreur | Aide du navigateur |
+|---|---|---|---|
+| Nouveau mot de passe | Obligatoire. 8 caractères au moins. 72 octets au plus (limite de bcrypt : on refuse plutôt que de tronquer). Différent de l'adresse e-mail du compte (la casse est ignorée). Les espaces comptent. | « Le mot de passe est obligatoire. » (code 422)<br>« Le mot de passe doit contenir au moins 8 caractères. »<br>« Le mot de passe est trop long (72 octets au plus). »<br>« Le mot de passe ne doit pas être identique à l'adresse e-mail. » | `type="password"`, `minlength="8"`, `required`, `autocomplete="new-password"` |
+| Confirmation | Identique au mot de passe. | « Les deux mots de passe ne sont pas identiques. » | `type="password"`, `required` |
+
+Les contrôles se font dans cet ordre : le lien, le jeton du formulaire (code 403), puis les règles du mot de passe (code 422). Tant qu'il reste une erreur à corriger, le lien n'est **pas** consommé : on peut renvoyer le formulaire.
+
+Un lien refusé donne la page « Lien invalide » avec le code **410** et un message selon la raison (voir « Autres messages »). Un lien ne sert qu'une fois : le lien est marqué « utilisé » par un seul `UPDATE` conditionnel, dans la même transaction que le changement du mot de passe. Si le formulaire est envoyé deux fois en même temps, un seul envoi réussit. Le changement du mot de passe annule aussi les autres liens du compte qui n'avaient pas encore servi.
+
+Après un changement réussi, la personne est renvoyée vers la connexion (elle n'est pas connectée automatiquement). Limite connue : les sessions déjà ouvertes avec l'ancien mot de passe ne sont pas fermées, car l'application ne garde pas la liste des sessions.
+
 ## Autres messages
 
 | Situation | Message | Code |
 |---|---|---|
-| Jeton de formulaire absent ou faux (clients, commandes, comptes, connexion, mot de passe oublié) | « Le formulaire a expiré. Veuillez le renvoyer. » | 403 |
+| Jeton de formulaire absent ou faux (clients, commandes, comptes, connexion, mot de passe oublié, nouveau mot de passe) | « Le formulaire a expiré. Veuillez le renvoyer. » | 403 |
 | Confirmation de suppression d'un client ou d'un produit (logique ou définitive) avec un jeton faux | « Le formulaire a expiré. Veuillez confirmer à nouveau. » | 403 |
+| Lien « mot de passe oublié » expiré (plus d'une heure) | « Ce lien a expiré. Un lien n'est valable que 1 heure. » | 410 |
+| Lien « mot de passe oublié » déjà utilisé, ou annulé par un changement de mot de passe | « Ce lien n'est plus valable : il a déjà servi, ou votre mot de passe a été changé depuis. Un lien ne sert qu'une seule fois. » | 410 |
+| Lien « mot de passe oublié » inconnu (adresse mal copiée ou inventée) | « Ce lien n'est pas valide. Vérifiez que l'adresse est copiée en entier, ou demandez un nouveau lien. » | 410 |
+| Nouveau mot de passe enregistré | « Votre mot de passe a été changé. Vous pouvez maintenant vous connecter. » | 303 vers `/login` |
 | Suppression définitive d'un client encore utilisé par des commandes | « Suppression définitive impossible : N commande(s) utilise(nt) encore ce client. Il reste supprimé seulement de la liste (suppression logique). » | 409 |
 | Suppression définitive d'un produit encore utilisé par des lignes de commande | « Suppression définitive impossible : N ligne(s) de commande utilise(nt) encore ce produit. Il reste supprimé seulement du catalogue (suppression logique). » | 409 |
 
