@@ -12,6 +12,7 @@ use App\Controller\AccountController;
 use App\Controller\AuthController;
 use App\Controller\CustomerController;
 use App\Controller\DashboardController;
+use App\Controller\EmailVerificationController;
 use App\Controller\HomeController;
 use App\Controller\JournalController;
 use App\Controller\OrderController;
@@ -44,6 +45,10 @@ $router->group('', function (Router $router) use ($config) {
         $router->get('/reset-password/@token', [PasswordResetController::class, 'showReset']);
         $router->post('/reset-password/@token', [PasswordResetController::class, 'saveNewPassword']);
 
+        // Vérification de l'adresse e-mail : le lien reçu par e-mail s'ouvre sans être connecté (page de confirmation, puis bouton).
+        $router->get('/verify-email/@token', [EmailVerificationController::class, 'showConfirm']);
+        $router->post('/verify-email/@token', [EmailVerificationController::class, 'confirm']);
+
         // Catalogue des produits : public (visiteurs compris).
         $router->get('/products', [ProductController::class, 'index']);
         $router->get('/products/@id:[0-9]+', [ProductController::class, 'show']);
@@ -61,6 +66,10 @@ $router->group('', function (Router $router) use ($config) {
             $router->get('/orders/@id:[0-9]+', [OrderController::class, 'show']);
             $router->get('/orders/@id:[0-9]+/edit', [OrderController::class, 'edit']);
             $router->post('/orders/@id:[0-9]+', [OrderController::class, 'update']);
+
+            // État de la vérification de l'adresse e-mail et nouveau lien.
+            $router->get('/verify-email', [EmailVerificationController::class, 'showStatus']);
+            $router->post('/verify-email', [EmailVerificationController::class, 'resend']);
 
             $router->get('/profile', [ProfileController::class, 'show']);
             $router->post('/profile', [ProfileController::class, 'update']);

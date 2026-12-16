@@ -6,10 +6,11 @@
 
 PRAGMA foreign_keys = ON;
 
-INSERT INTO users (id, name, email, password_hash, role, created_at) VALUES
- (1, 'Admin Papeterie',   'admin@papeterie.test',   '$2y$10$lVJ4QF70S5MXWYAqMCgu5u1ODCipiW.P51ZkUU9Y.jUqqJ8qjwR5S', 'administrateur', '2026-12-01T08:00:00Z'),
- (2, 'Gestionnaire Test', 'gestion@papeterie.test', '$2y$10$hvAJWly1bp3T.ea0cd4n5uN2IVakulFM57.L5wx/Nz4YMnwYYb64u', 'gestionnaire',   '2026-12-01T08:05:00Z'),
- (3, 'Employe Test',      'employe@papeterie.test', '$2y$10$rdy/jjEzmgxlJ6vrDeYoLusFfGOCok2tYocwqrPHJ1GSkXDoV0Af.', 'utilisateur',    '2026-12-01T08:10:00Z');
+-- Les trois comptes de démonstration ont déjà leur adresse vérifiée (email_verified_at) : on peut s'en servir tout de suite.
+INSERT INTO users (id, name, email, password_hash, role, created_at, email_verified_at) VALUES
+ (1, 'Admin Papeterie',   'admin@papeterie.test',   '$2y$10$lVJ4QF70S5MXWYAqMCgu5u1ODCipiW.P51ZkUU9Y.jUqqJ8qjwR5S', 'administrateur', '2026-12-01T08:00:00Z', '2026-12-01T08:00:00Z'),
+ (2, 'Gestionnaire Test', 'gestion@papeterie.test', '$2y$10$hvAJWly1bp3T.ea0cd4n5uN2IVakulFM57.L5wx/Nz4YMnwYYb64u', 'gestionnaire',   '2026-12-01T08:05:00Z', '2026-12-01T08:05:00Z'),
+ (3, 'Employe Test',      'employe@papeterie.test', '$2y$10$rdy/jjEzmgxlJ6vrDeYoLusFfGOCok2tYocwqrPHJ1GSkXDoV0Af.', 'utilisateur',    '2026-12-01T08:10:00Z', '2026-12-01T08:10:00Z');
 
 INSERT INTO categories (id, name) VALUES
  (1, 'Cahiers'),

@@ -12,6 +12,7 @@ use App\Utils\Flash;
 use App\Utils\Mailer;
 use App\Utils\PasswordResetValidator;
 use App\Utils\SecureToken;
+use App\Utils\SiteLink;
 use flight\database\SimplePdo;
 use flight\Engine;
 use flight\util\Collection;
@@ -237,18 +238,11 @@ class PasswordResetController
     }
 
     /**
-     * Le lien complet de la page « nouveau mot de passe ». L'adresse du site vient du réglage APP_URL ; s'il est vide
-     * (poste de travail), on prend celle de la requête.
+     * Le lien complet de la page « nouveau mot de passe » (voir App\Utils\SiteLink pour l'adresse du site).
      */
     private function linkFor(string $token): string
     {
-        $site = $this->config->appUrl();
-        if ($site === '') {
-            $request = $this->app->request();
-            $site = $request->scheme . '://' . $request->host;
-        }
-
-        return $site . rtrim($this->config->baseUrl(), '/') . '/reset-password/' . $token;
+        return SiteLink::to($this->app, $this->config, 'reset-password/' . $token);
     }
 
     private function mailBody(string $name, string $link): string
