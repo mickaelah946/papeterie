@@ -207,7 +207,7 @@ Le tri, la recherche et le filtre se choisissent dans l'adresse (`?clé=valeur`)
 | `public/index.php` | Seul point d'entrée web : reçoit toutes les requêtes |
 | `app/config/routes.php` | Liste des routes (adresse → contrôleur) |
 | `app/Controller/` | Les contrôleurs : reçoivent la requête et préparent la réponse |
-| `app/Model/` | Les modèles : une classe par table, avec les règles d'accès à cette table (`Customer` : clients ; `Product` : produits ; `Order` : commandes ; `Post.php` est l'exemple fourni avec Flight) |
+| `app/Model/` | Les modèles : une classe par table, avec les règles d'accès à cette table (`Customer` : clients ; `Product` : produits ; `Order` : commandes) |
 | `app/Middleware/` | Les vérifications avant une route (en-têtes de sécurité, droits) |
 | `app/Utils/` | Classes d'aide : session et connexion (`Auth`), journal des actions sensibles (`AuditLog`), validation des formulaires, graphiques (`ChartBuilder`), mise en forme (`Format`), tri des listes (`Sorting`) |
 | `app/views/` | Les pages HTML (Twig) |
@@ -236,7 +236,6 @@ composer check      # les deux à la suite
 | `could not find driver` | Activer `extension=pdo_sqlite` (et `extension=sqlite3`) dans `php.ini`, puis relancer |
 | Erreur au chargement : fichier `config.php` introuvable | Refaire l'étape 3 de l'installation |
 | `Failed to listen on localhost:8000` | Le port est pris : utiliser un autre port (voir Lancement) |
-| La page `/posts` répond par une erreur 500 | C'est une page d'exemple du squelette Flight, hors projet. Elle a besoin de la table `posts` : `php runway migrate`. On peut l'ignorer. |
 | `no such table` | La base n'est pas créée : lancer `php database/init.php` |
 
 ## Règles de travail
